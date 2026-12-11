@@ -51,7 +51,9 @@ class TestIdempotency:
         mock_t.put_item.assert_called_once()
         call_kwargs = mock_t.put_item.call_args.kwargs
         assert "attribute_not_exists(s3_key)" in call_kwargs["ConditionExpression"]
-        assert "processing_started < :stale_before" in call_kwargs["ConditionExpression"]
+        assert (
+            "processing_started < :stale_before" in call_kwargs["ConditionExpression"]
+        )
 
     def test_claim_processing_fails_already_claimed(self):
         from botocore.exceptions import ClientError

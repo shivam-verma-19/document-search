@@ -22,7 +22,7 @@ class TestWorkerLambdaHandler:
                         "messageId": "message-1",
                         "body": json.dumps(
                             {"bucket": "my-bucket", "key": "user/file.txt"}
-                        )
+                        ),
                     }
                 ]
             }
@@ -76,6 +76,4 @@ class TestWorkerLambdaHandler:
                 },
                 {},
             )
-        assert result["batchItemFailures"] == [
-            {"itemIdentifier": "failed-message"}
-        ]
+        assert result["batchItemFailures"] == [{"itemIdentifier": "failed-message"}]

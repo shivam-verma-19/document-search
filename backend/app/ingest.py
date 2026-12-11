@@ -53,7 +53,9 @@ def validate_upload_details(filename: str, content_type: str, size: int) -> None
         raise HTTPException(status_code=415, detail="Unsupported file content type.")
 
 
-def create_presigned_upload(user: str, filename: str, content_type: str, size: int) -> dict:
+def create_presigned_upload(
+    user: str, filename: str, content_type: str, size: int
+) -> dict:
     validate_upload_details(filename, content_type, size)
     safe_filename = sanitize_filename(filename)
     key = f"{user}/{uuid.uuid4().hex}_{safe_filename}"

@@ -111,7 +111,9 @@ def release_processing(key: str) -> None:
         )
     except ClientError as e:
         if e.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
-            logger.error("Failed to release idempotency claim for %s", key, exc_info=True)
+            logger.error(
+                "Failed to release idempotency claim for %s", key, exc_info=True
+            )
 
 
 def mark_processed(key: str) -> None:
@@ -240,7 +242,9 @@ def process_file_from_s3(bucket: str, key: str) -> dict:
         chunks, doc_base_id, new_texts = _chunk_and_embed(text, key)
         append_to_corpus(new_texts)
         mark_processed(key)
-        logger.info("Processed %s: %s chunks, doc_base_id=%s", key, len(chunks), doc_base_id)
+        logger.info(
+            "Processed %s: %s chunks, doc_base_id=%s", key, len(chunks), doc_base_id
+        )
         return {
             "status": "processed",
             "chunks": len(chunks),
