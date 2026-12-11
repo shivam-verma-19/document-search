@@ -14,6 +14,13 @@ resource "aws_cognito_user_pool" "user_pool" {
   name                     = "${var.project_name}-users"
   auto_verified_attributes = ["email"]
 
+  schema {
+    name                = "email"
+    attribute_data_type = "String"
+    mutable             = true
+    required            = true
+  }
+
   admin_create_user_config {
     allow_admin_create_user_only = false
   }

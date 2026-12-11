@@ -12,11 +12,11 @@ export default function LoginForm() {
     }
   }, []);
 
-  const startSignIn = () => {
+  const startAuth = (mode: "signin" | "signup") => {
     const params = new URLSearchParams(window.location.search);
     const returnTo = params.get("returnTo") || "/";
     window.location.assign(
-      `/api/auth/login?returnTo=${encodeURIComponent(returnTo)}`,
+      `/api/auth/login?returnTo=${encodeURIComponent(returnTo)}&mode=${mode}`,
     );
   };
 
@@ -31,18 +31,29 @@ export default function LoginForm() {
         background: "var(--bg-secondary)",
       }}
     >
-      <h1 style={{ marginBottom: 12 }}>Sign in to RAG Platform</h1>
+      <h1 style={{ marginBottom: 12 }}>Access RAG Platform</h1>
       <p style={{ color: "var(--text-secondary)", marginBottom: 20 }}>
-        Use your username and password, or create an account. New accounts
-        confirm a verified email address; your username remains your sign-in
-        name.
+        Sign in with your existing account, or create a new account with a
+        verified email address.
       </p>
       <button
         type="button"
-        onClick={startSignIn}
-        style={{ width: "100%", padding: 12 }}
+        onClick={() => startAuth("signin")}
+        style={{ width: "100%", padding: 12, marginBottom: 12 }}
       >
-        Continue to sign in or create an account
+        Sign in
+      </button>
+      <button
+        type="button"
+        onClick={() => startAuth("signup")}
+        style={{
+          width: "100%",
+          padding: 12,
+          background: "transparent",
+          border: "1px solid var(--accent-color)",
+        }}
+      >
+        Create account
       </button>
       {error && (
         <p role="alert" style={{ color: "var(--accent-danger)", marginTop: 12 }}>

@@ -137,7 +137,20 @@ export function clearOAuthCookies(response: NextResponse): void {
 export function isSameOriginRequest(request: NextRequest): boolean {
   try {
     const { baseUrl } = getAuthConfig();
-    return request.headers.get("origin") === baseUrl.origin;
+    const origin = request.headers.get("origin");
+    const host = request.headers.get("host");
+    const forwardedProtocol = request.headers
+      .get("x-forwarded-proto")
+      ?.split(",")[0]
+      ?.trim();
+    const protocol =
+      forwardedProtocol ?? request.nextUrl.protocol.replace(/:$/, "");
+    const requestOrigin = host
+      ? `${protocol}://${host}`
+      : request.nextUrl.origin;
+    return (
+      origin === baseUrl.origin || origin === requestOrigin
+    );
   } catch {
     return false;
   }

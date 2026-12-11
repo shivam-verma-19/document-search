@@ -28,7 +28,11 @@ export async function GET(request: NextRequest) {
   const state = randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const authorizeUrl = new URL("/oauth2/authorize", config.domain);
+  const isSignUp = request.nextUrl.searchParams.get("mode") === "signup";
+  const authorizeUrl = new URL(
+    isSignUp ? "/signup" : "/oauth2/authorize",
+    config.domain,
+  );
   authorizeUrl.search = new URLSearchParams({
     client_id: config.clientId,
     response_type: "code",
