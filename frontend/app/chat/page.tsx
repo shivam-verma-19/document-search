@@ -131,45 +131,48 @@ export default function ChatPage() {
           for (const line of lines) {
             const trimmed = line.trim();
             if (trimmed.startsWith("data:")) {
+              const data = trimmed.slice(5).trim();
+              if (data === "[DONE]") continue;
+
+              let payload: {
+                type?: string;
+                content?: string;
+                sources?: SourceItem[];
+                sub_queries?: string[];
+                code?: string;
+              } | null = null;
+
               try {
-                const payload = JSON.parse(trimmed.slice(5).trim());
-                if (payload.type === "token") {
-                  streamedAnswer += payload.content || "";
-                  setMessages((prev) =>
-                    prev.map((msg) =>
-                      msg.id === assistantPlaceholderId
-                        ? { ...msg, content: streamedAnswer }
-                        : msg
-                    )
-                  );
-                } else if (payload.type === "metadata") {
-                  if (payload.sources) collectedSources = payload.sources;
-                  if (payload.sub_queries) collectedSubQueries = payload.sub_queries;
-                  setMessages((prev) =>
-                    prev.map((msg) =>
-                      msg.id === assistantPlaceholderId
-                        ? {
-                            ...msg,
-                            sources: collectedSources,
-                            sub_queries: collectedSubQueries,
-                          }
-                        : msg
-                    )
-                  );
-                } else if (payload.type === "error") {
-                  streamedAnswer +=
-                    `\n${getApiErrorMessageForCode(payload.code)}`;
-                  setMessages((prev) =>
-                    prev.map((msg) =>
-                      msg.id === assistantPlaceholderId
-                        ? { ...msg, content: streamedAnswer }
-                        : msg,
-                    ),
-                  );
-                }
+                const parsed = JSON.parse(data);
+                if (parsed && typeof parsed === "object") payload = parsed;
               } catch {
-                console.warn("Could not process a streaming response.");
+                payload = null;
               }
+
+              if (payload?.type === "token") {
+                streamedAnswer += payload.content || "";
+              } else if (payload?.type === "metadata") {
+                if (payload.sources) collectedSources = payload.sources;
+                if (payload.sub_queries) collectedSubQueries = payload.sub_queries;
+              } else if (payload?.type === "error") {
+                streamedAnswer +=
+                  `\n${getApiErrorMessageForCode(payload.code)}`;
+              } else {
+                streamedAnswer += data.replace(/\\n/g, "\n");
+              }
+
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantPlaceholderId
+                    ? {
+                        ...msg,
+                        content: streamedAnswer,
+                        sources: collectedSources,
+                        sub_queries: collectedSubQueries,
+                      }
+                    : msg,
+                ),
+              );
             }
           }
         }
