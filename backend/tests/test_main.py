@@ -170,16 +170,21 @@ class TestMainRoutes:
         assert isinstance(resp.json(), list)
 
     def test_manual_evaluation_endpoint(self, client, monkeypatch):
+        import importlib
         from types import SimpleNamespace
 
+        eval_module = importlib.import_module("backend.app.eval")
+
         monkeypatch.setattr(
-            "backend.app.eval.evaluate_retrieval",
+            eval_module,
+            "evaluate_retrieval",
             lambda query, docs: SimpleNamespace(
                 context_precision=0.8, context_recall=0.7
             ),
         )
         monkeypatch.setattr(
-            "backend.app.eval.evaluate_answer",
+            eval_module,
+            "evaluate_answer",
             lambda query, context, answer: SimpleNamespace(
                 faithfulness=0.9, relevance=0.85
             ),
