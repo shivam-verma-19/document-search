@@ -4,6 +4,7 @@ A production-ready **Retrieval-Augmented Generation (RAG)** platform built with 
 
 - FastAPI
 - AWS Lambda
+- AWS Amplify (Next.js frontend hosting)
 - S3 Vectors (vector store)
 - Google Gemini (LLM + embeddings)
 - Hybrid Search (vector + BM25 + RRF fusion)
@@ -27,6 +28,10 @@ Combines semantic vector search (S3 Vectors) with BM25 keyword search (warm-cach
 ### 🧠 Context-Aware Q&A
 
 Uses Google Gemini 2.5 Flash with context injection, prompt orchestration, hallucination reduction via forbidden-query filtering, and LLM fallback handling when retrieved documents are insufficient.
+
+The chat UI supports Server-Sent Events (SSE) streaming. It accepts both the
+backend's raw token frames and JSON metadata/error frames, and falls back to the
+standard `/ask` endpoint if the streaming request fails.
 
 ### 📝 Document Summarization
 
@@ -93,6 +98,59 @@ The API allows browser requests from `http://localhost:3000` and
 `CORS_ALLOWED_ORIGINS` to a comma-separated list of exact origins, including
 the scheme and port when applicable.
 
+## AWS deployment
+
+The backend is deployed with Terraform and GitHub Actions. The Next.js frontend
+is deployed separately with AWS Amplify.
+
+### Backend deployment
+
+The deployment workflow runs on pushes to `main` and requires these GitHub
+Actions repository secrets:
+
+- `AWS_ACCESS_KEY_ID`
+- `AWS_SECRET_ACCESS_KEY`
+- `GEMINI_API_KEY`
+
+The workflow validates Terraform, packages the Lambda code, runs
+`terraform plan`, and applies the infrastructure. It also uses the committed
+`infra/.terraform.lock.hcl` file to pin the AWS provider dependency.
+
+Terraform provider dependencies should remain pinned in version control.
+Do not remove `.terraform.lock.hcl` or allow automatic provider upgrades during
+security investigations. Use the current official Terraform CLI release,
+`v1.17.3`, and download Terraform and providers only from official HashiCorp
+channels.
+
+### Amplify frontend deployment
+
+Configure the Amplify app with:
+
+- **Root directory:** `frontend`
+- **Install command:** `npm install`
+- **Build command:** `npx @aws-amplifygen3/adapter-nextjs`
+- **Output directory:** `.amplify`
+
+Set these environment variables with **All** scope:
+
+```text
+AUTH_BASE_URL=https://your-amplify-app-domain
+COGNITO_DOMAIN=https://your-cognito-domain
+COGNITO_CLIENT_ID=your-cognito-client-id
+RAG_API_URL=https://your-api-gateway-invoke-url
+```
+
+`AUTH_BASE_URL` must be the exact HTTPS frontend origin with no trailing slash.
+It must match the Terraform `frontend_origin` value used for Cognito callbacks
+and API Gateway CORS. `RAG_API_URL` must be the deployed API Gateway invoke URL,
+not `localhost` or `127.0.0.1`.
+
+The frontend proxies backend requests through `/api/backend`, so these variables
+are server-side configuration and should not use a `NEXT_PUBLIC_` prefix.
+
+After changing Amplify environment variables, redeploy the app. The deployed
+frontend URL can be found under **Amplify Console → Hosting → Deployments**.
+
 ## Authentication
 
 The website uses Cognito Managed Login with OAuth authorization code + PKCE.
@@ -103,8 +161,8 @@ proxies API requests server-side, so browser JavaScript does not handle tokens.
 Access tokens last 60 minutes and refresh tokens last 30 days. Sign out clears
 the app session and the Cognito hosted-login session.
 
-For local development, copy `frontend/.env.example` to `frontend/.env.local` and
-set the values from Terraform:
+For local development, create `frontend/.env.local` and set the values from
+Terraform:
 
 ```text
 AUTH_BASE_URL=http://localhost:3000
