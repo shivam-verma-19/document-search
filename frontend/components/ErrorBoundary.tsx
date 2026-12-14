@@ -34,12 +34,11 @@ export class ErrorBoundary extends React.Component<Props, State> {
         return this.props.fallback(this.state.error, this.reset);
       }
       return (
-        <div style={{ padding: 24 }}>
-          <h2>Something went wrong</h2>
-          <p style={{ color: "red" }}>
-            The page could not be displayed. Please try again.
-          </p>
-          <button onClick={this.reset}>Try again</button>
+        <div className="error-state" role="alert">
+          <span className="eyebrow">Application error</span>
+          <h2>The workspace could not be displayed.</h2>
+          <p>The page encountered an unexpected error. Your session is still intact.</p>
+          <button className="button button-primary" onClick={this.reset}>Try again</button>
         </div>
       );
     }

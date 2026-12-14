@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Icon } from "./Icon";
 
 export default function LoginForm() {
   const [error, setError] = useState<string | null>(null);
@@ -21,55 +22,33 @@ export default function LoginForm() {
   };
 
   return (
-    <section
-      style={{
-        padding: 28,
-        maxWidth: 480,
-        margin: "48px auto",
-        border: "1px solid var(--border-color)",
-        borderRadius: 12,
-        background: "var(--bg-secondary)",
-      }}
-    >
-      <h1 style={{ marginBottom: 12 }}>Access RAG Platform</h1>
-      <p style={{ color: "var(--text-secondary)", marginBottom: 20 }}>
-        Sign in with your existing account, or create a new account with a
-        verified email address.
-      </p>
-      <button
-        type="button"
-        onClick={() => startAuth("signin")}
-        style={{ width: "100%", padding: 12, marginBottom: 12 }}
-      >
-        Sign in
-      </button>
-      <button
-        type="button"
-        onClick={() => startAuth("signup")}
-        style={{
-          width: "100%",
-          padding: 12,
-          background: "transparent",
-          border: "1px solid var(--accent-color)",
-        }}
-      >
-        Create account
-      </button>
-      {error && (
-        <p role="alert" style={{ color: "var(--accent-danger)", marginTop: 12 }}>
-          {error}
+    <div className="login-layout">
+      <section className="login-story">
+        <span className="eyebrow">Private workspace</span>
+        <h1>Turn your documents into a source of truth.</h1>
+        <p>
+          Search across the knowledge you ingest, follow evidence back to its
+          source, and keep every conversation grounded.
         </p>
-      )}
-      <p
-        style={{
-          color: "var(--text-secondary)",
-          fontSize: "0.85rem",
-          marginTop: 16,
-        }}
-      >
-        Password reset and account confirmation are handled securely by
-        Amazon Cognito.
-      </p>
-    </section>
+        <div className="login-proof">
+          <span><Icon name="check" size={16} /> Secure Cognito sign-in</span>
+          <span><Icon name="check" size={16} /> Session-aware answers</span>
+          <span><Icon name="check" size={16} /> Citation-first retrieval</span>
+        </div>
+      </section>
+      <section className="login-card" aria-labelledby="login-title">
+        <span className="brand-mark"><Icon name="spark" size={18} /></span>
+        <h2 id="login-title">Welcome to Relay</h2>
+        <p>Continue with your account or create a new one.</p>
+        <button type="button" className="button button-primary button-block" onClick={() => startAuth("signin")}>
+          Sign in <Icon name="arrow" size={18} />
+        </button>
+        <button type="button" className="button button-secondary button-block" onClick={() => startAuth("signup")}>
+          Create account
+        </button>
+        {error && <p role="alert" className="form-error">{error}</p>}
+        <small>Account confirmation and password reset are handled securely by Amazon Cognito.</small>
+      </section>
+    </div>
   );
 }

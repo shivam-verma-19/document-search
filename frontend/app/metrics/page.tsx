@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import api from "../apiClient";
 import { useApi } from "../../hooks/useAPI";
+import { Icon } from "../../components/Icon";
 
 interface MetricItem {
   query?: string;
@@ -18,393 +19,207 @@ interface RagasScores {
   context_recall?: number;
 }
 
+const scoreDefinitions = [
+  {
+    name: "Faithfulness",
+    key: "faithfulness" as const,
+    description: "How well the answer stays grounded in retrieved context.",
+  },
+  {
+    name: "Answer relevancy",
+    key: "answer_relevancy" as const,
+    description: "How directly the answer addresses the question.",
+  },
+  {
+    name: "Context precision",
+    key: "context_precision" as const,
+    description: "How efficiently the top passages carry useful evidence.",
+  },
+  {
+    name: "Context recall",
+    key: "context_recall" as const,
+    description: "How completely retrieval covers the necessary facts.",
+  },
+];
+
 export default function MetricsPage() {
   const [activeTab, setActiveTab] = useState<"performance" | "ragas">("performance");
   const metricsApi = useApi();
-
-  // RAGAS Tester state
-  const [evalQuery, setEvalQuery] = useState(
-    "How does AWS Lambda scale and how is it priced?"
-  );
+  const [evalQuery, setEvalQuery] = useState("How does AWS Lambda scale and how is it priced?");
   const [evalAnswer, setEvalAnswer] = useState(
-    "AWS Lambda automatically scales serverless compute up to account limits. It is priced per millisecond of compute duration and total request volume."
+    "AWS Lambda automatically scales serverless compute up to account limits. It is priced per millisecond of compute duration and total request volume.",
   );
   const [evalContext, setEvalContext] = useState(
-    "AWS Lambda automatically scales serverless compute up to account concurrency limits. AWS Lambda pricing is charged per millisecond of compute duration."
+    "AWS Lambda automatically scales serverless compute up to account concurrency limits. AWS Lambda pricing is charged per millisecond of compute duration.",
   );
   const [evalRunning, setEvalRunning] = useState(false);
   const [evalScores, setEvalScores] = useState<RagasScores | null>(null);
   const [evalError, setEvalError] = useState<string | null>(null);
 
   useEffect(() => {
-    metricsApi.get("/metrics");
+    void metricsApi.get("/metrics");
   }, []);
 
   const runRagasEvaluation = async () => {
     setEvalRunning(true);
     setEvalError(null);
     try {
-      const res = await api.post("/eval", {
+      const response = await api.post("/eval", {
         query: evalQuery,
         answer: evalAnswer,
         contexts: [evalContext],
       });
-      setEvalScores(res.data);
-    } catch (err: any) {
-      setEvalError(err.message || "Evaluation could not be completed. Please try again.");
+      setEvalScores(response.data);
+    } catch (error) {
+      setEvalError(error instanceof Error ? error.message : "Evaluation could not be completed.");
     } finally {
       setEvalRunning(false);
     }
   };
 
-  const getScoreBadgeColor = (score?: number) => {
-    if (score === undefined || score === null) return "#94a3b8";
-    if (score >= 0.8) return "#10b981"; // Green
-    if (score >= 0.6) return "#f59e0b"; // Yellow
-    return "#ef4444"; // Red
-  };
-
   const rawMetrics: MetricItem[] = Array.isArray(metricsApi.data) ? metricsApi.data : [];
-
-  // Compute aggregate stats
   const totalQueries = rawMetrics.length;
-  const avgLatency =
-    totalQueries > 0
-      ? (rawMetrics.reduce((sum, item) => sum + (item.latency || 0), 0) / totalQueries / 1000).toFixed(3)
-      : "0.000";
+  const avgLatency = totalQueries
+    ? rawMetrics.reduce((sum, item) => sum + (item.latency || 0), 0) / totalQueries / 1000
+    : 0;
 
   return (
-    <div>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 24,
-          paddingBottom: 16,
-          borderBottom: "1px solid var(--border-color)",
-        }}
-      >
+    <>
+      <header className="page-heading">
         <div>
-          <h1 style={{ fontSize: "1.75rem", fontWeight: 700 }}>Metrics & Quality Evaluation</h1>
-          <p style={{ color: "var(--text-secondary)", fontSize: "0.95rem" }}>
-            Monitor system retrieval latencies and benchmark answer quality using the RAGAS framework.
+          <span className="eyebrow">System review</span>
+          <h1>Measure what the system returns.</h1>
+          <p>
+            Review live query latency and run a focused RAGAS evaluation against
+            a question, answer, and retrieved context.
           </p>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div className="tab-list" role="tablist" aria-label="Metrics views">
           <button
+            className={`tab-button ${activeTab === "performance" ? "active" : ""}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "performance"}
             onClick={() => setActiveTab("performance")}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 6,
-              border: "1px solid var(--border-color)",
-              backgroundColor: activeTab === "performance" ? "var(--accent-color)" : "var(--bg-secondary)",
-              color: "#fff",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
           >
-            Latency & Retrieval
+            Performance
           </button>
           <button
+            className={`tab-button ${activeTab === "ragas" ? "active" : ""}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "ragas"}
             onClick={() => setActiveTab("ragas")}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 6,
-              border: "1px solid var(--border-color)",
-              backgroundColor: activeTab === "ragas" ? "var(--accent-color)" : "var(--bg-secondary)",
-              color: "#fff",
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
           >
-            RAGAS Evaluation Hub
+            RAGAS evaluation
           </button>
         </div>
-      </div>
+      </header>
 
       {activeTab === "performance" ? (
-        <div>
-          {/* Summary Stat Cards */}
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: 16,
-              marginBottom: 24,
-            }}
-          >
-            <div
-              style={{
-                padding: 16,
-                borderRadius: 8,
-                backgroundColor: "var(--bg-secondary)",
-                border: "1px solid var(--border-color)",
-              }}
-            >
-              <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>Total Queries</span>
-              <p style={{ fontSize: "1.75rem", fontWeight: 700, marginTop: 4 }}>{totalQueries}</p>
-            </div>
-            <div
-              style={{
-                padding: 16,
-                borderRadius: 8,
-                backgroundColor: "var(--bg-secondary)",
-                border: "1px solid var(--border-color)",
-              }}
-            >
-              <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>Average Latency</span>
-              <p style={{ fontSize: "1.75rem", fontWeight: 700, marginTop: 4, color: "var(--accent-success)" }}>
-                {avgLatency}s
-              </p>
-            </div>
-            <div
-              style={{
-                padding: 16,
-                borderRadius: 8,
-                backgroundColor: "var(--bg-secondary)",
-                border: "1px solid var(--border-color)",
-              }}
-            >
-              <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>Retrieval Engine</span>
-              <p style={{ fontSize: "1.25rem", fontWeight: 700, marginTop: 8, color: "#60a5fa" }}>
-                Hybrid (BM25 + Vectors)
-              </p>
-            </div>
+        <>
+          <div className="metrics-summary">
+            <article className="metric-card">
+              <span>Recorded queries</span>
+              <strong>{totalQueries}</strong>
+            </article>
+            <article className="metric-card">
+              <span>Average latency</span>
+              <strong className="accent">{avgLatency.toFixed(3)}s</strong>
+            </article>
+            <article className="metric-card">
+              <span>Retrieval mode</span>
+              <strong>Hybrid</strong>
+            </article>
           </div>
 
-          <div
-            style={{
-              padding: 20,
-              borderRadius: 8,
-              backgroundColor: "var(--bg-secondary)",
-              border: "1px solid var(--border-color)",
-            }}
-          >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-              <h2 style={{ fontSize: "1.15rem", fontWeight: 600 }}>Query Latency Logs</h2>
-              <button
-                onClick={() => metricsApi.get("/metrics")}
-                style={{
-                  padding: "4px 12px",
-                  borderRadius: 4,
-                  backgroundColor: "#334155",
-                  border: "none",
-                  color: "#fff",
-                  fontSize: "0.85rem",
-                  cursor: "pointer",
-                }}
-              >
-                Refresh
+          <section className="panel metrics-panel">
+            <div className="metrics-toolbar">
+              <div>
+                <h2>Query log</h2>
+                <p>Most recent retrieval activity from the backend.</p>
+              </div>
+              <button className="button button-secondary" type="button" onClick={() => void metricsApi.get("/metrics")}>
+                <Icon name="refresh" size={16} /> Refresh
               </button>
             </div>
 
-            {metricsApi.loading && <p style={{ color: "var(--text-secondary)" }}>Loading metrics...</p>}
-            {metricsApi.error && (
-              <p role="alert" style={{ color: "var(--accent-danger)" }}>
-                {metricsApi.error.message}
-              </p>
+            {metricsApi.loading && <p className="notice info">Loading metrics…</p>}
+            {metricsApi.error && <p role="alert" className="notice error">{metricsApi.error.message}</p>}
+            {!metricsApi.loading && !metricsApi.error && rawMetrics.length === 0 && (
+              <p className="notice info">No query metrics have been recorded yet.</p>
             )}
-            {rawMetrics.length === 0 && !metricsApi.loading && !metricsApi.error && (
-              <p style={{ color: "var(--text-secondary)" }}>No metrics recorded yet. Run a query in the Chat tab!</p>
-            )}
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {rawMetrics.map((item, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "10px 14px",
-                    borderRadius: 6,
-                    backgroundColor: "rgba(15, 23, 42, 0.5)",
-                    border: "1px solid var(--border-color)",
-                  }}
-                >
-                  <div style={{ flex: 1, paddingRight: 16 }}>
-                    <p style={{ fontWeight: 500, fontSize: "0.95rem" }}>{item.query || "Query"}</p>
-                    <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)" }}>
-                      Source: {item.source || "Hybrid RAG"}
-                    </span>
+            <div className="metric-log">
+              {rawMetrics.map((item, index) => (
+                <article className="metric-row" key={`${item.query}-${index}`}>
+                  <div>
+                    <strong>{item.query || "Untitled query"}</strong>
+                    <span>{item.source || "Hybrid RAG"}</span>
                   </div>
-                  <div style={{ textAlign: "right" }}>
-                    <span
-                      style={{
-                        padding: "4px 10px",
-                        borderRadius: 4,
-                        backgroundColor: "rgba(16, 185, 129, 0.15)",
-                        color: "var(--accent-success)",
-                        fontWeight: 600,
-                        fontSize: "0.85rem",
-                      }}
-                    >
-                      {item.latency ? (item.latency / 1000).toFixed(3) : "0.000"}s
-                    </span>
-                  </div>
-                </div>
+                  <span>{item.timestamp ? String(item.timestamp) : "Recent"}</span>
+                  <span className="latency-value">{item.latency ? (item.latency / 1000).toFixed(3) : "0.000"}s</span>
+                </article>
               ))}
             </div>
-          </div>
-        </div>
+          </section>
+        </>
       ) : (
-        /* RAGAS Quality Evaluation Tester */
-        <div>
-          <div
-            style={{
-              padding: 24,
-              borderRadius: 8,
-              backgroundColor: "var(--bg-secondary)",
-              border: "1px solid var(--border-color)",
-              marginBottom: 24,
-            }}
-          >
-            <h2 style={{ fontSize: "1.2rem", fontWeight: 600, marginBottom: 16 }}>
-              Interactive RAGAS Metric Evaluator
-            </h2>
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div className="evaluation-layout">
+          <section className="panel">
+            <span className="eyebrow">Evaluation input</span>
+            <h2>Score a single answer</h2>
+            <p>Supply the question, generated answer, and context used to produce it.</p>
+            <div className="evaluation-form">
               <div>
-                <label style={{ fontSize: "0.85rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-                  Test Query
-                </label>
-                <input
-                  type="text"
-                  value={evalQuery}
-                  onChange={(e) => setEvalQuery(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    backgroundColor: "var(--bg-primary)",
-                    border: "1px solid var(--border-color)",
-                    color: "var(--text-primary)",
-                  }}
-                />
+                <label className="field-label" htmlFor="eval-query">Question</label>
+                <input id="eval-query" className="field-input" value={evalQuery} onChange={(event) => setEvalQuery(event.target.value)} />
               </div>
-
               <div>
-                <label style={{ fontSize: "0.85rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-                  Generated Answer to Evaluate
-                </label>
-                <textarea
-                  rows={3}
-                  value={evalAnswer}
-                  onChange={(e) => setEvalAnswer(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    backgroundColor: "var(--bg-primary)",
-                    border: "1px solid var(--border-color)",
-                    color: "var(--text-primary)",
-                  }}
-                />
+                <label className="field-label" htmlFor="eval-answer">Generated answer</label>
+                <textarea id="eval-answer" className="field-textarea" value={evalAnswer} onChange={(event) => setEvalAnswer(event.target.value)} />
               </div>
-
               <div>
-                <label style={{ fontSize: "0.85rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-                  Retrieved Context Chunks
-                </label>
-                <textarea
-                  rows={3}
-                  value={evalContext}
-                  onChange={(e) => setEvalContext(e.target.value)}
-                  style={{
-                    width: "100%",
-                    padding: "8px 12px",
-                    borderRadius: 6,
-                    backgroundColor: "var(--bg-primary)",
-                    border: "1px solid var(--border-color)",
-                    color: "var(--text-primary)",
-                  }}
-                />
+                <label className="field-label" htmlFor="eval-context">Retrieved context</label>
+                <textarea id="eval-context" className="field-textarea" value={evalContext} onChange={(event) => setEvalContext(event.target.value)} />
               </div>
-
-              <button
-                onClick={runRagasEvaluation}
-                disabled={evalRunning}
-                style={{
-                  padding: "12px",
-                  borderRadius: 6,
-                  backgroundColor: "var(--accent-color)",
-                  color: "#fff",
-                  fontWeight: 600,
-                  border: "none",
-                  cursor: evalRunning ? "not-allowed" : "pointer",
-                  marginTop: 8,
-                }}
-              >
-                {evalRunning ? "Running RAGAS Evaluation..." : "Calculate RAGAS Scores"}
+              <button className="button button-primary" type="button" disabled={evalRunning} onClick={() => void runRagasEvaluation()}>
+                {evalRunning ? "Evaluating…" : "Run RAGAS evaluation"}
+                <Icon name="arrow" size={17} />
               </button>
+              {evalError && <p role="alert" className="notice error">{evalError}</p>}
             </div>
+          </section>
 
-            {evalError && (
-              <p style={{ marginTop: 12, color: "var(--accent-danger)", fontSize: "0.9rem" }}>
-                {evalError}
-              </p>
-            )}
-          </div>
-
-          {/* RAGAS Scores Cards */}
-          {evalScores && (
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                gap: 16,
-              }}
-            >
-              {[
-                { name: "Faithfulness", key: "faithfulness", desc: "Is the answer grounded in the retrieved context?" },
-                { name: "Answer Relevancy", key: "answer_relevancy", desc: "Does the answer directly address the question?" },
-                { name: "Context Precision", key: "context_precision", desc: "Are the most relevant chunks ranked at top?" },
-                { name: "Context Recall", key: "context_recall", desc: "Did retrieval cover all necessary facts?" },
-              ].map((metric) => {
-                const score = (evalScores as any)[metric.key];
-                const pct = score !== undefined && score !== null ? (score * 100).toFixed(1) : "N/A";
-                const color = getScoreBadgeColor(score);
+          {evalScores ? (
+            <section className="score-grid" aria-label="RAGAS scores">
+              {scoreDefinitions.map((metric) => {
+                const score = evalScores[metric.key];
+                const percentage = score === undefined ? 0 : Math.round(score * 100);
                 return (
-                  <div
-                    key={metric.key}
-                    style={{
-                      padding: 20,
-                      borderRadius: 8,
-                      backgroundColor: "var(--bg-secondary)",
-                      border: `1px solid ${color}`,
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <span style={{ fontSize: "0.9rem", fontWeight: 600 }}>{metric.name}</span>
-                      <span style={{ fontSize: "1.25rem", fontWeight: 700, color }}>{pct}%</span>
+                  <article className="score-card" key={metric.key}>
+                    <div className="score-card-top">
+                      <h3>{metric.name}</h3>
+                      <strong>{score === undefined ? "—" : `${percentage}%`}</strong>
                     </div>
-                    <div
-                      style={{
-                        width: "100%",
-                        height: 6,
-                        backgroundColor: "#334155",
-                        borderRadius: 3,
-                        margin: "12px 0 8px",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: `${score ? score * 100 : 0}%`,
-                          height: "100%",
-                          backgroundColor: color,
-                          borderRadius: 3,
-                        }}
-                      />
+                    <div className="score-track">
+                      <span style={{ width: `${percentage}%` }} />
                     </div>
-                    <p style={{ color: "var(--text-secondary)", fontSize: "0.75rem" }}>{metric.desc}</p>
-                  </div>
+                    <p>{metric.description}</p>
+                  </article>
                 );
               })}
+            </section>
+          ) : (
+            <div className="empty-scores">
+              <div>
+                <span className="card-icon"><Icon name="metrics" size={22} /></span>
+                <h2>Scores will appear here</h2>
+                <p>Run an evaluation to inspect faithfulness, relevancy, precision, and recall.</p>
+              </div>
             </div>
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

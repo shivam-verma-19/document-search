@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import api from "../apiClient";
 import { getApiErrorMessageForCode } from "../../lib/api-errors";
+import { Icon } from "../../components/Icon";
 
 interface SourceItem {
   doc_id?: string;
   text: string;
   score?: number;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 interface Message {
@@ -20,27 +21,30 @@ interface Message {
   sources?: SourceItem[];
 }
 
+const suggestions = [
+  "Summarize the main themes",
+  "Compare the key recommendations",
+  "What evidence supports this?",
+];
+
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputQuery, setInputQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [sessionId, setSessionId] = useState("");
   const [useStreaming, setUseStreaming] = useState(true);
-
-  // Metadata filter state
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(true);
   const [fileType, setFileType] = useState("");
   const [sectionFilter, setSectionFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-  // Initialize or restore session ID
   useEffect(() => {
     let sid = window.localStorage.getItem("rag_session_id");
     if (!sid) {
-      sid = "sess_" + crypto.randomUUID();
+      sid = `sess_${crypto.randomUUID()}`;
       window.localStorage.setItem("rag_session_id", sid);
     }
     setSessionId(sid);
@@ -58,490 +62,302 @@ export default function ChatPage() {
         console.warn("Could not clear the previous chat session.");
       }
     }
-    const newSid = "sess_" + crypto.randomUUID();
-    setSessionId(newSid);
-    window.localStorage.setItem("rag_session_id", newSid);
+    const nextSession = `sess_${crypto.randomUUID()}`;
+    setSessionId(nextSession);
+    window.localStorage.setItem("rag_session_id", nextSession);
     setMessages([]);
   };
 
-  const handleSend = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!inputQuery.trim() || loading) return;
-
-    const userText = inputQuery.trim();
-    setInputQuery("");
-
-    const userMessage: Message = {
-      id: "u_" + Date.now(),
-      role: "user",
-      content: userText,
-      timestamp: new Date().toLocaleTimeString(),
+  const buildQueryParams = (question: string): Record<string, string> => {
+    const params: Record<string, string> = {
+      q: question,
+      session_id: sessionId,
     };
+    if (fileType) params.file_type = fileType;
+    if (sectionFilter) params.section = sectionFilter;
+    if (dateFrom) params.date_from = dateFrom;
+    if (dateTo) params.date_to = dateTo;
+    return params;
+  };
 
-    const assistantPlaceholderId = "a_" + Date.now();
+  const handleSend = async (event?: FormEvent) => {
+    event?.preventDefault();
+    const question = inputQuery.trim();
+    if (!question || loading || !sessionId) return;
+
+    setInputQuery("");
+    const timestamp = new Date().toLocaleTimeString();
+    const userMessage: Message = {
+      id: `u_${Date.now()}`,
+      role: "user",
+      content: question,
+      timestamp,
+    };
+    const assistantId = `a_${Date.now()}`;
     const assistantMessage: Message = {
-      id: assistantPlaceholderId,
+      id: assistantId,
       role: "assistant",
       content: "",
-      timestamp: new Date().toLocaleTimeString(),
+      timestamp,
       sources: [],
       sub_queries: [],
     };
 
-    setMessages((prev) => [...prev, userMessage, assistantMessage]);
+    setMessages((current) => [...current, userMessage, assistantMessage]);
     setLoading(true);
+    const queryParams = buildQueryParams(question);
 
-    const queryParams: Record<string, string> = {
-      q: userText,
-      session_id: sessionId,
+    const updateAssistant = (
+      content: string,
+      sources: SourceItem[] = [],
+      subQueries: string[] = [],
+    ) => {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === assistantId
+            ? { ...message, content, sources, sub_queries: subQueries }
+            : message,
+        ),
+      );
     };
-    if (fileType) queryParams.file_type = fileType;
-    if (sectionFilter) queryParams.section = sectionFilter;
-    if (dateFrom) queryParams.date_from = dateFrom;
-    if (dateTo) queryParams.date_to = dateTo;
 
-    if (useStreaming) {
-      try {
-        const searchStr = new URLSearchParams(queryParams).toString();
-        const url = `/api/backend/ask/stream?${searchStr}`;
-        const response = await fetch(url, {
+    try {
+      if (useStreaming) {
+        const search = new URLSearchParams(queryParams).toString();
+        const response = await fetch(`/api/backend/ask/stream?${search}`, {
           credentials: "same-origin",
           headers: { Accept: "text/event-stream" },
         });
-
         if (!response.ok || !response.body) {
-          throw new Error(`Streaming failed: HTTP ${response.status}`);
+          throw new Error(`Streaming failed with HTTP ${response.status}`);
         }
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
-        let streamedAnswer = "";
-        let collectedSources: SourceItem[] = [];
-        let collectedSubQueries: string[] = [];
+        let answer = "";
+        let sources: SourceItem[] = [];
+        let subQueries: string[] = [];
 
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-
           buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n\n");
-          buffer = lines.pop() || "";
+          const events = buffer.split("\n\n");
+          buffer = events.pop() || "";
 
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (trimmed.startsWith("data:")) {
-              const data = trimmed.slice(5).trim();
-              if (data === "[DONE]") continue;
+          for (const event of events) {
+            const data = event.trim().replace(/^data:\s*/, "");
+            if (!data || data === "[DONE]") continue;
 
-              let payload: {
-                type?: string;
-                content?: string;
-                sources?: SourceItem[];
-                sub_queries?: string[];
-                code?: string;
-              } | null = null;
+            let payload:
+              | {
+                  type?: string;
+                  content?: string;
+                  sources?: SourceItem[];
+                  sub_queries?: string[];
+                  code?: string;
+                }
+              | undefined;
 
-              try {
-                const parsed = JSON.parse(data);
-                if (parsed && typeof parsed === "object") payload = parsed;
-              } catch {
-                payload = null;
-              }
-
-              if (payload?.type === "token") {
-                streamedAnswer += payload.content || "";
-              } else if (payload?.type === "metadata") {
-                if (payload.sources) collectedSources = payload.sources;
-                if (payload.sub_queries) collectedSubQueries = payload.sub_queries;
-              } else if (payload?.type === "error") {
-                streamedAnswer +=
-                  `\n${getApiErrorMessageForCode(payload.code)}`;
-              } else {
-                streamedAnswer += data.replace(/\\n/g, "\n");
-              }
-
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantPlaceholderId
-                    ? {
-                        ...msg,
-                        content: streamedAnswer,
-                        sources: collectedSources,
-                        sub_queries: collectedSubQueries,
-                      }
-                    : msg,
-                ),
-              );
+            try {
+              payload = JSON.parse(data);
+            } catch {
+              answer += data.replace(/\\n/g, "\n");
             }
+
+            if (payload?.type === "token") {
+              answer += payload.content || "";
+            } else if (payload?.type === "metadata") {
+              sources = payload.sources || sources;
+              subQueries = payload.sub_queries || subQueries;
+            } else if (payload?.type === "error") {
+              answer += `\n${getApiErrorMessageForCode(payload.code)}`;
+            } else if (payload) {
+              answer += payload.content || "";
+            }
+            updateAssistant(answer, sources, subQueries);
           }
         }
-      } catch {
-        console.warn("Streaming request failed; retrying without streaming.");
-        // Fallback to standard /ask endpoint
+      } else {
+        const response = await api.get("/ask", { params: queryParams });
+        updateAssistant(
+          response.data.answer || "No response received.",
+          response.data.sources || [],
+          response.data.sub_queries || [],
+        );
+      }
+    } catch (streamError) {
+      if (useStreaming) {
         try {
-          const res = await api.get("/ask", { params: queryParams });
-          setMessages((prev) =>
-            prev.map((msg) =>
-              msg.id === assistantPlaceholderId
-                ? {
-                    ...msg,
-                    content: res.data.answer || "No response received.",
-                    sources: res.data.sources || [],
-                    sub_queries: res.data.sub_queries || [],
-                  }
-                : msg
-            )
+          const response = await api.get("/ask", { params: queryParams });
+          updateAssistant(
+            response.data.answer || "No response received.",
+            response.data.sources || [],
+            response.data.sub_queries || [],
           );
-        } catch (apiErr: any) {
-          setMessages((prev) =>
-            prev.map((msg) =>
-              msg.id === assistantPlaceholderId
-                ? { ...msg, content: `Error: ${apiErr.message || "Failed to get response"}` }
-                : msg
-            )
-          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "The request failed.";
+          updateAssistant(`Unable to complete the request. ${message}`);
         }
-      } finally {
-        setLoading(false);
+      } else {
+        const message = streamError instanceof Error ? streamError.message : "The request failed.";
+        updateAssistant(`Unable to complete the request. ${message}`);
       }
-    } else {
-      // Synchronous ask
-      try {
-        const res = await api.get("/ask", { params: queryParams });
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantPlaceholderId
-              ? {
-                  ...msg,
-                  content: res.data.answer || "No response received.",
-                  sources: res.data.sources || [],
-                  sub_queries: res.data.sub_queries || [],
-                }
-              : msg
-          )
-        );
-      } catch (err: any) {
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === assistantPlaceholderId
-              ? { ...msg, content: `Error: ${err.message || "Request failed"}` }
-              : msg
-          )
-        );
-      } finally {
-        setLoading(false);
-      }
+    } finally {
+      setLoading(false);
     }
   };
 
+  const activeFilterCount = [fileType, sectionFilter, dateFrom, dateTo].filter(Boolean).length;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "calc(100vh - 130px)" }}>
-      {/* Top Header */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          paddingBottom: 16,
-          borderBottom: "1px solid var(--border-color)",
-          marginBottom: 16,
-        }}
-      >
-        <div>
-          <h1 style={{ fontSize: "1.5rem", fontWeight: 700 }}>Interactive RAG Chat</h1>
-          <span style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-            Session ID: <code style={{ color: "#93c5fd" }}>{sessionId || "loading..."}</code>
-          </span>
-        </div>
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <label style={{ fontSize: "0.85rem", display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-            <input
-              type="checkbox"
-              checked={useStreaming}
-              onChange={(e) => setUseStreaming(e.target.checked)}
-            />
-            Stream SSE
-          </label>
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            style={{
-              padding: "6px 12px",
-              borderRadius: 6,
-              background: showFilters ? "#334155" : "transparent",
-              border: "1px solid var(--border-color)",
-              color: "var(--text-primary)",
-              cursor: "pointer",
-              fontSize: "0.85rem",
-            }}
-          >
-            {showFilters ? "Hide Filters ▴" : "Filters ▾"}
-          </button>
-          <button
-            onClick={resetSession}
-            style={{
-              padding: "6px 12px",
-              borderRadius: 6,
-              background: "rgba(239, 68, 68, 0.15)",
-              border: "1px solid var(--accent-danger)",
-              color: "var(--accent-danger)",
-              cursor: "pointer",
-              fontSize: "0.85rem",
-              fontWeight: 500,
-            }}
-          >
-            New Chat / Reset
-          </button>
-        </div>
-      </div>
+    <div className="chat-layout">
+      <section className="chat-panel" aria-label="Document conversation">
+        <header className="panel-header">
+          <div>
+            <h1>Ask your documents</h1>
+            <p>{sessionId ? `Session ${sessionId.replace("sess_", "").slice(0, 8)}` : "Starting session"}</p>
+          </div>
+          <div className="panel-actions">
+            <label className="stream-toggle">
+              <input
+                type="checkbox"
+                checked={useStreaming}
+                onChange={(event) => setUseStreaming(event.target.checked)}
+              />
+              Stream answers
+            </label>
+            <button className="icon-button" type="button" title="Start a new conversation" onClick={() => void resetSession()}>
+              <Icon name="refresh" size={17} />
+            </button>
+          </div>
+        </header>
 
-      {/* Expandable Filter Bar */}
-      {showFilters && (
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-            gap: 12,
-            padding: 16,
-            backgroundColor: "var(--bg-secondary)",
-            borderRadius: 8,
-            border: "1px solid var(--border-color)",
-            marginBottom: 16,
-          }}
-        >
-          <div>
-            <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-              File Type
-            </label>
-            <select
-              value={fileType}
-              onChange={(e) => setFileType(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "6px 8px",
-                background: "var(--bg-primary)",
-                border: "1px solid var(--border-color)",
-                color: "var(--text-primary)",
-                borderRadius: 4,
-              }}
-            >
-              <option value="">All Types</option>
-              <option value="pdf">PDF</option>
-              <option value="txt">TXT</option>
-              <option value="csv">CSV</option>
-            </select>
-          </div>
-          <div>
-            <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-              Section Header Filter
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. Architecture"
-              value={sectionFilter}
-              onChange={(e) => setSectionFilter(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "6px 8px",
-                background: "var(--bg-primary)",
-                border: "1px solid var(--border-color)",
-                color: "var(--text-primary)",
-                borderRadius: 4,
-              }}
-            />
-          </div>
-          <div>
-            <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-              Date From
-            </label>
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "5px 8px",
-                background: "var(--bg-primary)",
-                border: "1px solid var(--border-color)",
-                color: "var(--text-primary)",
-                borderRadius: 4,
-              }}
-            />
-          </div>
-          <div>
-            <label style={{ fontSize: "0.75rem", color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>
-              Date To
-            </label>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              style={{
-                width: "100%",
-                padding: "5px 8px",
-                background: "var(--bg-primary)",
-                border: "1px solid var(--border-color)",
-                color: "var(--text-primary)",
-                borderRadius: 4,
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Messages Scroll Area */}
-      <div
-        style={{
-          flex: 1,
-          overflowY: "auto",
-          paddingRight: 8,
-          display: "flex",
-          flexDirection: "column",
-          gap: 16,
-        }}
-      >
-        {messages.length === 0 ? (
-          <div
-            style={{
-              margin: "auto",
-              textAlign: "center",
-              color: "var(--text-secondary)",
-              maxWidth: 400,
-            }}
-          >
-            <p style={{ fontSize: "2rem", marginBottom: 12 }}>💬</p>
-            <h3 style={{ fontSize: "1.1rem", marginBottom: 8, color: "var(--text-primary)" }}>
-              No messages yet
-            </h3>
-            <p style={{ fontSize: "0.9rem" }}>
-              Ask a question about your ingested documents. The engine will retrieve relevant chunks and cite sources.
-            </p>
-          </div>
-        ) : (
-          messages.map((msg) => (
-            <div
-              key={msg.id}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: msg.role === "user" ? "flex-end" : "flex-start",
-              }}
-            >
-              <div
-                style={{
-                  maxWidth: "80%",
-                  padding: "12px 16px",
-                  borderRadius: 12,
-                  backgroundColor: msg.role === "user" ? "var(--accent-color)" : "var(--bg-secondary)",
-                  color: "var(--text-primary)",
-                  border: msg.role === "user" ? "none" : "1px solid var(--border-color)",
-                  lineHeight: 1.6,
-                  whiteSpace: "pre-wrap",
-                }}
-              >
-                {msg.content || (loading && msg.role === "assistant" ? "Thinking..." : "")}
-
-                {/* Sub-queries disclosure */}
-                {msg.sub_queries && msg.sub_queries.length > 1 && (
-                  <div
-                    style={{
-                      marginTop: 12,
-                      padding: "8px 12px",
-                      borderRadius: 6,
-                      backgroundColor: "rgba(0,0,0,0.25)",
-                      fontSize: "0.85rem",
+        <div className="chat-messages" aria-live="polite">
+          {messages.length === 0 ? (
+            <div className="empty-chat">
+              <span className="card-icon"><Icon name="search" size={23} /></span>
+              <h2>What do you want to understand?</h2>
+              <p>
+                Ask a focused question and Relay will retrieve relevant passages,
+                synthesize an answer, and keep the evidence close.
+              </p>
+              <div className="suggestion-row">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    className="suggestion-chip"
+                    type="button"
+                    onClick={() => {
+                      setInputQuery(suggestion);
+                      inputRef.current?.focus();
                     }}
                   >
-                    <span style={{ fontWeight: 600, color: "#93c5fd" }}>Planned Sub-Queries:</span>
-                    <ul style={{ paddingLeft: 18, marginTop: 4 }}>
-                      {msg.sub_queries.map((sq, i) => (
-                        <li key={i}>{sq}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {/* Citations & Sources disclosure */}
-                {msg.sources && msg.sources.length > 0 && (
-                  <details style={{ marginTop: 12, fontSize: "0.85rem", cursor: "pointer" }}>
-                    <summary style={{ color: "#93c5fd", fontWeight: 600 }}>
-                      Retrieved Sources ({msg.sources.length} chunks)
-                    </summary>
-                    <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 8 }}>
-                      {msg.sources.map((src, i) => (
-                        <div
-                          key={i}
-                          style={{
-                            padding: 8,
-                            borderRadius: 6,
-                            backgroundColor: "rgba(15, 23, 42, 0.6)",
-                            border: "1px solid var(--border-color)",
-                          }}
-                        >
-                          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                            <span style={{ fontWeight: 600, fontSize: "0.75rem", color: "#60a5fa" }}>
-                              {src.metadata?.section ? `Section: ${src.metadata.section}` : `Doc: ${src.doc_id || i + 1}`}
-                            </span>
-                            {src.score !== undefined && (
-                              <span style={{ fontSize: "0.75rem", color: "var(--accent-success)" }}>
-                                Score: {(src.score * 100).toFixed(0)}%
-                              </span>
-                            )}
-                          </div>
-                          <p style={{ color: "var(--text-secondary)", fontSize: "0.8rem", maxHeight: 80, overflowY: "auto" }}>
-                            {src.text}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                )}
+                    {suggestion}
+                  </button>
+                ))}
               </div>
-              <span style={{ fontSize: "0.75rem", color: "var(--text-secondary)", marginTop: 4, padding: "0 4px" }}>
-                {msg.role === "user" ? "You" : "Assistant"} &bull; {msg.timestamp}
-              </span>
             </div>
-          ))
-        )}
-        <div ref={messagesEndRef} />
-      </div>
+          ) : (
+            messages.map((message) => (
+              <article key={message.id} className={`message ${message.role}`}>
+                <div className="message-bubble">
+                  {message.content || (loading ? "Retrieving evidence…" : "")}
+                  {!!message.sub_queries?.length && (
+                    <details className="message-details">
+                      <summary>Retrieval plan · {message.sub_queries.length} steps</summary>
+                      <ul className="query-list">
+                        {message.sub_queries.map((query, index) => (
+                          <li key={`${query}-${index}`}>{query}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  {!!message.sources?.length && (
+                    <details className="message-details">
+                      <summary>Evidence · {message.sources.length} passages</summary>
+                      <div className="source-list">
+                        {message.sources.map((source, index) => {
+                          const section = source.metadata?.section;
+                          return (
+                            <div className="source-card" key={`${source.doc_id}-${index}`}>
+                              <div className="source-card-top">
+                                <span>{typeof section === "string" ? section : source.doc_id || `Passage ${index + 1}`}</span>
+                                {source.score !== undefined && <span>{Math.round(source.score * 100)}% match</span>}
+                              </div>
+                              <p>{source.text}</p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </details>
+                  )}
+                </div>
+                <span className="message-meta">
+                  {message.role === "user" ? "You" : "Relay"} · {message.timestamp}
+                </span>
+              </article>
+            ))
+          )}
+          <div ref={messagesEndRef} />
+        </div>
 
-      {/* Input Form */}
-      <form onSubmit={handleSend} style={{ display: "flex", gap: 10, marginTop: 16 }}>
-        <input
-          type="text"
-          value={inputQuery}
-          onChange={(e) => setInputQuery(e.target.value)}
-          placeholder="Ask a question about your documents..."
-          disabled={loading}
-          style={{
-            flex: 1,
-            padding: "12px 16px",
-            borderRadius: 8,
-            backgroundColor: "var(--bg-secondary)",
-            border: "1px solid var(--border-color)",
-            color: "var(--text-primary)",
-            fontSize: "0.95rem",
-            outline: "none",
-          }}
-        />
-        <button
-          type="submit"
-          disabled={loading || !inputQuery.trim()}
-          style={{
-            padding: "12px 24px",
-            borderRadius: 8,
-            backgroundColor: "var(--accent-color)",
-            border: "none",
-            color: "#fff",
-            fontWeight: 600,
-            cursor: loading || !inputQuery.trim() ? "not-allowed" : "pointer",
-            opacity: loading || !inputQuery.trim() ? 0.6 : 1,
-          }}
-        >
-          {loading ? "Searching..." : "Ask"}
-        </button>
-      </form>
+        <form className="chat-composer" onSubmit={handleSend}>
+          <input
+            ref={inputRef}
+            type="text"
+            value={inputQuery}
+            onChange={(event) => setInputQuery(event.target.value)}
+            placeholder="Ask a question about your documents…"
+            disabled={loading || !sessionId}
+            aria-label="Question"
+          />
+          <button className="button button-primary" type="submit" disabled={loading || !inputQuery.trim() || !sessionId}>
+            {loading ? "Searching…" : "Ask"} <Icon name="arrow" size={17} />
+          </button>
+        </form>
+      </section>
+
+      <aside className="context-panel">
+        <header className="panel-header">
+          <div>
+            <h2>Retrieval context</h2>
+            <p>{activeFilterCount ? `${activeFilterCount} active filter${activeFilterCount > 1 ? "s" : ""}` : "No filters applied"}</p>
+          </div>
+          <button className="icon-button" type="button" onClick={() => setShowFilters((open) => !open)} aria-label="Toggle filters">
+            <Icon name="filter" size={17} />
+          </button>
+        </header>
+        {showFilters && (
+          <div className="filter-content">
+            <div>
+              <label className="field-label" htmlFor="file-type">File type</label>
+              <select id="file-type" className="field-input" value={fileType} onChange={(event) => setFileType(event.target.value)}>
+                <option value="">All document types</option>
+                <option value="pdf">PDF</option>
+                <option value="txt">Text</option>
+                <option value="csv">CSV</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="section-filter">Section</label>
+              <input id="section-filter" className="field-input" value={sectionFilter} onChange={(event) => setSectionFilter(event.target.value)} placeholder="e.g. Architecture" />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="date-from">From</label>
+              <input id="date-from" className="field-input" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="date-to">To</label>
+              <input id="date-to" className="field-input" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+            </div>
+            <p className="filter-note">
+              Filters apply to the next question. Clear a field to broaden the search.
+            </p>
+          </div>
+        )}
+      </aside>
     </div>
   );
 }

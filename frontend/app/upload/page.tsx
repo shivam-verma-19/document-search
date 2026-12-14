@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import api from "../apiClient";
 import { useApi } from "../../hooks/useAPI";
+import { Icon } from "../../components/Icon";
 
 const ALLOWED_EXTENSIONS = [".pdf", ".txt", ".csv"];
 const MAX_SIZE_MB = 10;
@@ -19,65 +20,67 @@ interface PresignedUpload {
   content_type: string;
 }
 
+interface Notice {
+  text: string;
+  type: "success" | "error" | "info";
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "message" in error &&
+    typeof error.message === "string"
+  ) {
+    return error.message;
+  }
+  return fallback;
+}
+
 export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [message, setMessage] = useState<{ text: string; type: "success" | "error" | "info" } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [deleteDocId, setDeleteDocId] = useState("");
-  const [deleteStatus, setDeleteStatus] = useState<string | null>(null);
+  const [deleteStatus, setDeleteStatus] = useState<Notice | null>(null);
   const [recentUploads, setRecentUploads] = useState<Array<{ name: string; key: string; date: string }>>([]);
   const [uploading, setUploading] = useState(false);
-
+  const inputRef = useRef<HTMLInputElement>(null);
   const apiHook = useApi();
 
   const validateAndSetFile = (selected: File | null) => {
-    setMessage(null);
+    setNotice(null);
     if (!selected) {
       setFile(null);
       return;
     }
 
-    const ext = "." + selected.name.split(".").pop()?.toLowerCase();
-    if (!ALLOWED_EXTENSIONS.includes(ext)) {
-      setMessage({
-        text: `Invalid file type. Allowed extensions: ${ALLOWED_EXTENSIONS.join(", ")}`,
-        type: "error",
-      });
+    const extension = `.${selected.name.split(".").pop()?.toLowerCase()}`;
+    if (!ALLOWED_EXTENSIONS.includes(extension)) {
+      setNotice({ text: "Choose a PDF, TXT, or CSV document.", type: "error" });
       setFile(null);
       return;
     }
-
     if (selected.size > MAX_SIZE_MB * 1024 * 1024) {
-      setMessage({
-        text: `File size exceeds ${MAX_SIZE_MB}MB limit.`,
-        type: "error",
-      });
+      setNotice({ text: `The file exceeds the ${MAX_SIZE_MB} MB size limit.`, type: "error" });
       setFile(null);
       return;
     }
-
     setFile(selected);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      validateAndSetFile(e.dataTransfer.files[0]);
-    }
   };
 
   const uploadFile = async () => {
     if (!file) {
-      setMessage({ text: "Please select a file to upload.", type: "error" });
+      setNotice({ text: "Select a document before uploading.", type: "error" });
       return;
     }
 
     setUploading(true);
-    setMessage({ text: "Uploading and queuing for adaptive ingestion...", type: "info" });
+    setNotice({ text: "Uploading and queuing the document for ingestion…", type: "info" });
 
     try {
-      const extension = "." + file.name.split(".").pop()?.toLowerCase();
+      const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
       const contentType = file.type || MIME_TYPES[extension];
       const intent: PresignedUpload = await apiHook.post("/upload/presign", {
         filename: file.name,
@@ -85,274 +88,169 @@ export default function UploadPage() {
         size: file.size,
       });
       const formData = new FormData();
-      Object.entries(intent.fields).forEach(([name, value]) => {
-        formData.append(name, value);
-      });
+      Object.entries(intent.fields).forEach(([name, value]) => formData.append(name, value));
       formData.append("file", file);
+
       const uploadResponse = await fetch(intent.upload_url, {
         method: "POST",
         body: formData,
       });
       if (!uploadResponse.ok) {
-        throw new Error("The file could not be uploaded to storage.");
+        throw new Error("Storage rejected the upload.");
       }
-      const completion = await apiHook.post("/upload/complete", {
-        key: intent.key,
-      });
-      const uploadedKey = completion.key;
-      setMessage({
-        text: `Successfully uploaded: ${uploadedKey}. Vector indexing and BM25 indexing in progress.`,
+
+      const completion = await apiHook.post("/upload/complete", { key: intent.key });
+      setRecentUploads((current) => [
+        {
+          name: file.name,
+          key: completion.key,
+          date: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+        ...current,
+      ]);
+      setNotice({
+        text: `Ingestion queued for ${completion.key}. Vector and lexical indexing are in progress.`,
         type: "success",
       });
-      setRecentUploads((prev) => [
-        { name: file.name, key: uploadedKey, date: new Date().toLocaleTimeString() },
-        ...prev,
-      ]);
       setFile(null);
-    } catch (err: any) {
-      setMessage({
-        text: err.message || "Upload failed. Please check backend connection.",
-        type: "error",
-      });
+      if (inputRef.current) inputRef.current.value = "";
+    } catch (error) {
+      const message = getErrorMessage(error, "The upload failed.");
+      setNotice({ text: message, type: "error" });
     } finally {
       setUploading(false);
     }
   };
 
   const handleDeleteDocument = async () => {
-    if (!deleteDocId.trim()) return;
-    setDeleteStatus("Deleting document chunks from vector index...");
+    const documentId = deleteDocId.trim();
+    if (!documentId) return;
+    setDeleteStatus({ text: "Removing indexed passages…", type: "info" });
     try {
-      const res = await api.delete(`/document/${deleteDocId.trim()}`);
-      setDeleteStatus(`Document deleted successfully. Removed chunks count: ${res.data?.deleted_count ?? 1}`);
+      const response = await api.delete(`/document/${documentId}`);
+      setDeleteStatus({
+        text: `Document removed. ${response.data?.deleted_count ?? 0} passages deleted.`,
+        type: "success",
+      });
       setDeleteDocId("");
-    } catch (err: any) {
-      setDeleteStatus(
-        `Failed to delete document: ${err.message || "Please try again."}`,
-      );
+    } catch (error) {
+      const message = getErrorMessage(error, "The document could not be removed.");
+      setDeleteStatus({ text: message, type: "error" });
     }
   };
 
   return (
-    <div style={{ maxWidth: 800, margin: "0 auto" }}>
-      <h1 style={{ fontSize: "1.75rem", fontWeight: 700, marginBottom: 8 }}>
-        Document Ingestion & Management
-      </h1>
-      <p style={{ color: "var(--text-secondary)", marginBottom: 24, fontSize: "0.95rem" }}>
-        Ingest PDFs, text documents, or CSVs into the Hybrid RAG pipeline. Documents are automatically
-        chunked using adaptive section boundary detection and indexed into S3 Vectors & DynamoDB BM25.
-      </p>
-
-      {/* Drag & Drop Upload Zone */}
-      <div
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDragging(true);
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={handleDrop}
-        style={{
-          border: `2px dashed ${isDragging ? "var(--accent-color)" : "var(--border-color)"}`,
-          borderRadius: 12,
-          padding: "40px 24px",
-          textAlign: "center",
-          backgroundColor: isDragging ? "rgba(59, 130, 246, 0.08)" : "var(--bg-secondary)",
-          transition: "all 0.2s ease",
-          marginBottom: 20,
-        }}
-      >
-        <p style={{ fontSize: "2.5rem", marginBottom: 12 }}>📤</p>
-        <h3 style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 6 }}>
-          Drag & Drop your document here
-        </h3>
-        <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", marginBottom: 16 }}>
-          Supports PDF, TXT, CSV up to {MAX_SIZE_MB}MB
-        </p>
-
-        <input
-          type="file"
-          id="fileInput"
-          accept=".pdf,.txt,.csv"
-          onChange={(e) => validateAndSetFile(e.target.files?.[0] || null)}
-          style={{ display: "none" }}
-        />
-        <label
-          htmlFor="fileInput"
-          style={{
-            display: "inline-block",
-            padding: "8px 18px",
-            borderRadius: 6,
-            backgroundColor: "#334155",
-            color: "#fff",
-            fontSize: "0.9rem",
-            fontWeight: 500,
-            cursor: "pointer",
-          }}
-        >
-          Browse Files
-        </label>
-
-        {file && (
-          <div
-            style={{
-              marginTop: 16,
-              padding: "10px 16px",
-              borderRadius: 6,
-              backgroundColor: "rgba(59, 130, 246, 0.15)",
-              color: "#93c5fd",
-              fontSize: "0.9rem",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <span>📄</span>
-            <span>
-              {file.name} ({(file.size / 1024).toFixed(1)} KB)
-            </span>
-          </div>
-        )}
-      </div>
-
-      <button
-        onClick={uploadFile}
-        disabled={!file || apiHook.loading || uploading}
-        style={{
-          width: "100%",
-          padding: "12px",
-          borderRadius: 8,
-          backgroundColor: "var(--accent-color)",
-          color: "#fff",
-          border: "none",
-          fontWeight: 600,
-          cursor: !file || apiHook.loading || uploading ? "not-allowed" : "pointer",
-          opacity: !file || apiHook.loading || uploading ? 0.6 : 1,
-          marginBottom: 24,
-        }}
-      >
-        {apiHook.loading || uploading ? "Processing Upload..." : "Upload & Ingest Document"}
-      </button>
-
-      {message && (
-        <div
-          style={{
-            padding: "12px 16px",
-            borderRadius: 8,
-            marginBottom: 24,
-            fontSize: "0.9rem",
-            backgroundColor:
-              message.type === "success"
-                ? "rgba(16, 185, 129, 0.15)"
-                : message.type === "error"
-                ? "rgba(239, 68, 68, 0.15)"
-                : "rgba(59, 130, 246, 0.15)",
-            color:
-              message.type === "success"
-                ? "var(--accent-success)"
-                : message.type === "error"
-                ? "var(--accent-danger)"
-                : "var(--accent-color)",
-            border: `1px solid ${
-              message.type === "success"
-                ? "var(--accent-success)"
-                : message.type === "error"
-                ? "var(--accent-danger)"
-                : "var(--accent-color)"
-            }`,
-          }}
-        >
-          {message.text}
-        </div>
-      )}
-
-      {/* Document Removal Section */}
-      <div
-        style={{
-          padding: 20,
-          borderRadius: 8,
-          backgroundColor: "var(--bg-secondary)",
-          border: "1px solid var(--border-color)",
-          marginBottom: 24,
-        }}
-      >
-        <h3 style={{ fontSize: "1.1rem", fontWeight: 600, marginBottom: 8 }}>
-          🗑 Delete Document by ID
-        </h3>
-        <p style={{ color: "var(--text-secondary)", fontSize: "0.85rem", marginBottom: 12 }}>
-          Remove all indexed chunks belonging to a document base ID from the S3 Vector index.
-        </p>
-        <div style={{ display: "flex", gap: 10 }}>
-          <input
-            type="text"
-            placeholder="Enter doc_id (e.g. guide or UUID)"
-            value={deleteDocId}
-            onChange={(e) => setDeleteDocId(e.target.value)}
-            style={{
-              flex: 1,
-              padding: "8px 12px",
-              borderRadius: 6,
-              background: "var(--bg-primary)",
-              border: "1px solid var(--border-color)",
-              color: "var(--text-primary)",
-              fontSize: "0.9rem",
-            }}
-          />
-          <button
-            onClick={handleDeleteDocument}
-            disabled={!deleteDocId.trim()}
-            style={{
-              padding: "8px 16px",
-              borderRadius: 6,
-              backgroundColor: "rgba(239, 68, 68, 0.2)",
-              border: "1px solid var(--accent-danger)",
-              color: "var(--accent-danger)",
-              fontWeight: 600,
-              cursor: !deleteDocId.trim() ? "not-allowed" : "pointer",
-            }}
-          >
-            Delete
-          </button>
-        </div>
-        {deleteStatus && (
-          <p style={{ marginTop: 10, fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-            {deleteStatus}
+    <>
+      <header className="page-heading">
+        <div>
+          <span className="eyebrow">Knowledge intake</span>
+          <h1>Add source material.</h1>
+          <p>
+            Upload a document to queue adaptive chunking, vector indexing, and
+            lexical indexing for the search workspace.
           </p>
-        )}
-      </div>
+        </div>
+        <span className="status-pill">
+          <i className="status-dot" />
+          PDF · TXT · CSV
+        </span>
+      </header>
 
-      {/* Recently Uploaded Documents */}
-      {recentUploads.length > 0 && (
-        <div
-          style={{
-            padding: 20,
-            borderRadius: 8,
-            backgroundColor: "var(--bg-secondary)",
-            border: "1px solid var(--border-color)",
+      <div className="upload-layout">
+        <section
+          className={`upload-zone ${isDragging ? "dragging" : ""}`}
+          onDragEnter={(event) => {
+            event.preventDefault();
+            setIsDragging(true);
+          }}
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={() => setIsDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setIsDragging(false);
+            validateAndSetFile(event.dataTransfer.files?.[0] || null);
           }}
         >
-          <h3 style={{ fontSize: "1rem", fontWeight: 600, marginBottom: 12 }}>
-            Recently Ingested in this Session
-          </h3>
-          <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
-            {recentUploads.map((doc, idx) => (
-              <li
-                key={idx}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  padding: "8px 12px",
-                  borderRadius: 6,
-                  backgroundColor: "rgba(15, 23, 42, 0.4)",
-                  fontSize: "0.85rem",
-                }}
+          <div className="upload-zone-inner">
+            <span className="card-icon"><Icon name="upload" size={25} /></span>
+            <h2>{isDragging ? "Release to add this file" : "Drop a document here"}</h2>
+            <p>PDF, TXT, or CSV · Up to {MAX_SIZE_MB} MB</p>
+            <input
+              ref={inputRef}
+              className="file-input"
+              type="file"
+              id="document-file"
+              accept=".pdf,.txt,.csv"
+              onChange={(event) => validateAndSetFile(event.target.files?.[0] || null)}
+            />
+            <label className="button button-secondary file-label" htmlFor="document-file">
+              <Icon name="document" size={17} /> Browse files
+            </label>
+
+            {file && (
+              <div className="selected-file">
+                <div>
+                  <strong>{file.name}</strong>
+                  <span>{(file.size / 1024).toFixed(1)} KB · Ready to ingest</span>
+                </div>
+                <Icon name="check" size={18} />
+              </div>
+            )}
+            <button
+              className="button button-primary upload-submit"
+              type="button"
+              disabled={!file || uploading || apiHook.loading}
+              onClick={() => void uploadFile()}
+            >
+              {uploading || apiHook.loading ? "Processing…" : "Upload and ingest"}
+              <Icon name="arrow" size={17} />
+            </button>
+            {notice && <p className={`notice ${notice.type}`}>{notice.text}</p>}
+          </div>
+        </section>
+
+        <div className="side-stack">
+          <section className="panel">
+            <span className="eyebrow">Manage</span>
+            <h2>Remove a document</h2>
+            <p>Delete every indexed passage associated with a document ID.</p>
+            <div className="delete-form">
+              <label className="field-label" htmlFor="delete-id">Document ID</label>
+              <input
+                id="delete-id"
+                className="field-input"
+                value={deleteDocId}
+                onChange={(event) => setDeleteDocId(event.target.value)}
+                placeholder="Paste a document ID"
+              />
+              <button
+                className="button button-danger"
+                type="button"
+                disabled={!deleteDocId.trim()}
+                onClick={() => void handleDeleteDocument()}
               >
-                <span>📄 {doc.name}</span>
-                <span style={{ color: "var(--text-secondary)" }}>{doc.date}</span>
-              </li>
-            ))}
-          </ul>
+                Delete document
+              </button>
+            </div>
+            {deleteStatus && <p className={`notice ${deleteStatus.type}`}>{deleteStatus.text}</p>}
+          </section>
+
+          {recentUploads.length > 0 && (
+            <section className="panel">
+              <span className="eyebrow">This session</span>
+              <h2>Recently queued</h2>
+              <ul className="recent-list">
+                {recentUploads.map((upload) => (
+                  <li key={upload.key}>
+                    <strong>{upload.name}</strong>
+                    <span>{upload.date}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
-      )}
-    </div>
+      </div>
+    </>
   );
 }
