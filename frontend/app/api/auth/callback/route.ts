@@ -12,12 +12,26 @@ import {
 } from "../../../../lib/auth";
 import { apiErrorResponse } from "../../../../lib/api-error-response";
 
-function failedLogin(baseUrl: URL, message: string): NextResponse {
+type CallbackFailureStage =
+  | "oauth_state"
+  | "oauth_provider"
+  | "pkce_verifier"
+  | "authorization_code"
+  | "token_exchange_http"
+  | "token_exchange_response"
+  | "token_exchange_exception";
+
+function failedLogin(
+  baseUrl: URL,
+  stage: CallbackFailureStage,
+  reason: string,
+  details?: unknown,
+): NextResponse {
   const response = NextResponse.redirect(
     new URL("/login?error=callback_failed", baseUrl),
   );
   clearAuthCookies(response);
-  console.error("Cognito OAuth callback failed.");
+  console.error(`[auth/callback] ${stage}: ${reason}`, details ?? "");
   return response;
 }
 
@@ -39,22 +53,40 @@ export async function GET(request: NextRequest) {
   const verifier = request.cookies.get(OAUTH_VERIFIER_COOKIE)?.value;
   const code = request.nextUrl.searchParams.get("code");
   const oauthError = request.nextUrl.searchParams.get("error");
+  const oauthErrorDescription =
+    request.nextUrl.searchParams.get("error_description");
   const returnTo = request.cookies.get(RETURN_TO_COOKIE)?.value || "/";
 
   if (!returnedState || !expectedState || returnedState !== expectedState) {
-    return failedLogin(config.baseUrl, "Invalid OAuth state.");
+    return failedLogin(
+      config.baseUrl,
+      "oauth_state",
+      `Invalid OAuth state (returned=${returnedState ? "present" : "missing"}, expected=${expectedState ? "present" : "missing"}).`,
+    );
   }
   if (oauthError) {
     return failedLogin(
       config.baseUrl,
-      `Cognito returned OAuth error: ${oauthError}.`,
+      "oauth_provider",
+      `Cognito returned OAuth error ${oauthError}.`,
+      oauthErrorDescription
+        ? `Provider description: ${oauthErrorDescription}`
+        : "No provider description was returned.",
     );
   }
   if (!verifier) {
-    return failedLogin(config.baseUrl, "Missing OAuth PKCE verifier.");
+    return failedLogin(
+      config.baseUrl,
+      "pkce_verifier",
+      "Missing OAuth PKCE verifier cookie.",
+    );
   }
   if (!code) {
-    return failedLogin(config.baseUrl, "Missing OAuth authorization code.");
+    return failedLogin(
+      config.baseUrl,
+      "authorization_code",
+      "Missing OAuth authorization code query parameter.",
+    );
   }
 
   let tokens: CognitoTokens;
@@ -74,9 +106,17 @@ export async function GET(request: NextRequest) {
     });
 
     if (!tokenResponse.ok) {
+      let responseDetails = "";
+      try {
+        responseDetails = (await tokenResponse.text()).slice(0, 2000);
+      } catch {
+        responseDetails = "Could not read the token endpoint error response.";
+      }
       return failedLogin(
         config.baseUrl,
-        `Token exchange returned HTTP ${tokenResponse.status}.`,
+        "token_exchange_http",
+        `Token exchange returned HTTP ${tokenResponse.status} ${tokenResponse.statusText || ""}.`,
+        responseDetails || "The token endpoint returned an empty error body.",
       );
     }
 
@@ -87,6 +127,7 @@ export async function GET(request: NextRequest) {
     ) {
       return failedLogin(
         config.baseUrl,
+        "token_exchange_response",
         "Token exchange did not return an access and refresh token.",
       );
     }
@@ -98,7 +139,9 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     return failedLogin(
       config.baseUrl,
+      "token_exchange_exception",
       error instanceof Error ? error.message : "Token exchange failed.",
+      error,
     );
   }
 

@@ -1,6 +1,7 @@
 """Tests for search_service.py — HyDE integration, RRF, score threshold."""
 
 import sys
+import threading
 
 import pytest
 
@@ -171,6 +172,34 @@ class TestHybridSearchWithHyDE:
             results = hybrid_search("original query", repository=repo)
 
         assert len(results) > 0
+
+    def test_vector_and_bm25_branches_overlap(self):
+        from backend.app.search_service import hybrid_search
+
+        repo = self._mock_repo()
+        barrier = threading.Barrier(2)
+
+        def vector_search(*_args, **_kwargs):
+            barrier.wait(timeout=2)
+            return [_make_doc("vector", "vector-id")]
+
+        def bm25_search(*_args, **_kwargs):
+            barrier.wait(timeout=2)
+            return [_make_doc("bm25", "bm25-id")]
+
+        repo.vector_search.side_effect = vector_search
+        repo.keyword_search.side_effect = bm25_search
+
+        with patch(
+            "backend.app.search_service.generate_hyde_query",
+            return_value="hypothesis",
+        ), patch(
+            "backend.app.search_service.embeddings.get_embedding",
+            return_value=[0.1] * 768,
+        ):
+            results = hybrid_search("query", repository=repo)
+
+        assert {doc.doc_id for doc in results} == {"vector-id", "bm25-id"}
 
     def test_empty_query_returns_empty(self):
         from backend.app.search_service import hybrid_search

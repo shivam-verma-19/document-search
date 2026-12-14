@@ -34,3 +34,14 @@ variable "gemini_api_key" {
   type        = string
   sensitive   = true
 }
+
+variable "api_provisioned_concurrency" {
+  description = "Number of API Lambda execution environments kept warm"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.api_provisioned_concurrency >= 0
+    error_message = "api_provisioned_concurrency must be zero or greater."
+  }
+}

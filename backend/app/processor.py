@@ -29,6 +29,20 @@ def get_embeddings_batch(texts: list[str]) -> list[list[float]]:
         return [f.result() for f in futures]
 
 
+def index_chunks_batch(index_payloads: list[dict]) -> None:
+    """Index chunk payloads concurrently while preserving failure propagation."""
+    if not index_payloads:
+        return
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=min(8, len(index_payloads))
+    ) as executor:
+        futures = [
+            executor.submit(index_document, **payload) for payload in index_payloads
+        ]
+        for future in futures:
+            future.result()
+
+
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
@@ -190,9 +204,10 @@ def _chunk_and_embed(text: str, key: str) -> tuple[list[Document], str, list[dic
             embed_text = chunk.text
         embed_texts.append(embed_text)
 
-    # Batch embed all chunks concurrently
+    # Batch embed all chunks concurrently.
     embeddings = get_embeddings_batch(embed_texts)
 
+    index_payloads: list[dict] = []
     for chunk, embedding in zip(chunks, embeddings):
         chunk_doc_id = f"{doc_base_id}#{chunk.metadata['chunk_index']}"
         metadata = {
@@ -205,12 +220,20 @@ def _chunk_and_embed(text: str, key: str) -> tuple[list[Document], str, list[dic
             "upload_date": upload_date,
             "section_header": chunk.metadata.get("section_header", "General"),
         }
-        index_document(
-            doc_id=chunk_doc_id,
-            text=chunk.text,
-            embedding=embedding,
-            metadata=metadata,
+        index_payloads.append(
+            {
+                "doc_id": chunk_doc_id,
+                "text": chunk.text,
+                "embedding": embedding,
+                "metadata": metadata,
+            }
         )
+
+    # Index chunks concurrently. The S3 Vectors API calls are independent.
+    index_chunks_batch(index_payloads)
+
+    for chunk in chunks:
+        chunk_doc_id = f"{doc_base_id}#{chunk.metadata['chunk_index']}"
         new_texts.append(
             {
                 "doc_id": chunk_doc_id,

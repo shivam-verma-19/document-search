@@ -10,6 +10,7 @@ Verifies:
 """
 
 import os
+import threading
 from io import BytesIO
 from unittest.mock import MagicMock, call, patch
 
@@ -158,6 +159,21 @@ class TestProcessFileFromS3:
             result = proc.process_file_from_s3("bucket", "user/missing.txt")
         assert result["status"] == "error"
         mock_t.delete_item.assert_called_once()
+
+
+class TestParallelIndexing:
+    def test_chunk_index_calls_overlap(self):
+        barrier = threading.Barrier(2)
+
+        def index_chunk(**_kwargs):
+            barrier.wait(timeout=2)
+
+        payloads = [
+            {"doc_id": "chunk-a", "text": "a", "embedding": [0.1], "metadata": {}},
+            {"doc_id": "chunk-b", "text": "b", "embedding": [0.2], "metadata": {}},
+        ]
+        with patch.object(proc, "index_document", side_effect=index_chunk):
+            proc.index_chunks_batch(payloads)
 
 
 class TestChunkMetadataPropagation:

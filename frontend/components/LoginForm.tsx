@@ -9,7 +9,9 @@ export default function LoginForm() {
   useEffect(() => {
     const errorCode = new URLSearchParams(window.location.search).get("error");
     if (errorCode === "callback_failed") {
-      setError("Sign-in could not be completed. Please try again.");
+      setError(
+        "We couldn’t finish signing you in. Please try again or return to the sign-in page.",
+      );
     }
   }, []);
 

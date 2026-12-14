@@ -14,6 +14,12 @@ resource "aws_cognito_user_pool" "user_pool" {
   name                     = "${var.project_name}-users"
   auto_verified_attributes = ["email"]
 
+  # Cognito schema items are immutable after pool creation. Keep the existing
+  # schema in place instead of attempting to modify or remove it on later applies.
+  lifecycle {
+    ignore_changes = [schema]
+  }
+
   schema {
     name                = "email"
     attribute_data_type = "String"

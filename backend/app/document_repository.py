@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -46,6 +47,7 @@ class HybridDocumentRepository(DocumentRepository):
     def __init__(self):
         self._bm25_retriever = None
         self._bm25_corpus_version: int = -1
+        self._bm25_lock = threading.Lock()
 
     def vector_search(
         self, embedding: list[float], k: int, filters: Optional[dict] = None
@@ -108,24 +110,25 @@ class HybridDocumentRepository(DocumentRepository):
                 logger.debug("BM25 corpus empty, skipping keyword search")
                 return []
 
-            if (
-                self._bm25_retriever is None
-                or self._bm25_corpus_version != _warm_version
-            ):
-                all_docs = [
-                    SearchDocument(
-                        page_content=document["text"],
-                        doc_id=document.get("doc_id", f"bm25:{i}"),
-                        metadata=document.get("metadata", {}),
+            with self._bm25_lock:
+                if (
+                    self._bm25_retriever is None
+                    or self._bm25_corpus_version != _warm_version
+                ):
+                    all_docs = [
+                        SearchDocument(
+                            page_content=document["text"],
+                            doc_id=document.get("doc_id", f"bm25:{i}"),
+                            metadata=document.get("metadata", {}),
+                        )
+                        for i, document in enumerate(corpus_documents)
+                    ]
+                    self._bm25_retriever = BM25Retriever(all_docs)
+                    self._bm25_corpus_version = _warm_version
+                    logger.debug(
+                        f"BM25 retriever rebuilt for corpus v{_warm_version} "
+                        f"({len(corpus_documents)} docs)"
                     )
-                    for i, document in enumerate(corpus_documents)
-                ]
-                self._bm25_retriever = BM25Retriever(all_docs)
-                self._bm25_corpus_version = _warm_version
-                logger.debug(
-                    f"BM25 retriever rebuilt for corpus v{_warm_version} "
-                    f"({len(corpus_documents)} docs)"
-                )
 
             fetch_k = max(k * 4, 20) if filters else k
             results = self._bm25_retriever.search(query, k=fetch_k)

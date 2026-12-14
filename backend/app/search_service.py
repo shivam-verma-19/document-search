@@ -1,5 +1,6 @@
 """Search service: HyDE query expansion → hybrid RRF fusion → reranking."""
 
+import concurrent.futures
 import logging
 import os
 import time
@@ -91,36 +92,50 @@ def hybrid_search(
     start_time = time.time()
     retrieval_depth = max(k * 4, 20)
 
-    vector_docs: List[SearchDocument] = []
-    bm25_docs: List[SearchDocument] = []
-    embedding: None | list[float] = None
-
-    # ── Vector branch (HyDE-expanded) ─────────────────────────────────────────
-    try:
-        if _is_embedding_blocked():
-            raise Exception("Embedding skipped: rate-limited")
-        hyde_text = generate_hyde_query(query)
-        embedding = embeddings.get_embedding(hyde_text)
-        if embedding:
-            vector_docs = repository.vector_search(
-                embedding, k=retrieval_depth, filters=filters
+    def vector_branch() -> List[SearchDocument]:
+        try:
+            if _is_embedding_blocked():
+                raise Exception("Embedding skipped: rate-limited")
+            hyde_text = generate_hyde_query(query)
+            embedding = embeddings.get_embedding(hyde_text)
+            if embedding:
+                docs = repository.vector_search(
+                    embedding, k=retrieval_depth, filters=filters
+                )
+                logger.debug(
+                    "Vector branch: %d docs (HyDE=%s)",
+                    len(docs),
+                    "yes" if hyde_text != query else "no",
+                )
+                return docs
+            return []
+        except Exception as e:
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                _block_embedding(60)
+            logger.warning(
+                "Vector search failed (continuing with keyword only): %s", e
             )
-            logger.debug(
-                f"Vector branch: {len(vector_docs)} docs (HyDE={'yes' if hyde_text != query else 'no'})"
-            )
-    except Exception as e:
-        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
-            _block_embedding(60)
-        logger.warning(f"Vector search failed (continuing with keyword only): {e}")
+            return []
 
-    # ── BM25 branch (original normalized query) ────────────────────────────────
-    try:
-        bm25_docs = repository.keyword_search(
-            normalized_query, k=retrieval_depth, filters=filters
-        )
-        logger.debug(f"BM25 branch: {len(bm25_docs)} docs")
-    except Exception as e:
-        logger.warning(f"BM25 search failed (continuing with vector only): {e}")
+    def bm25_branch() -> List[SearchDocument]:
+        try:
+            docs = repository.keyword_search(
+                normalized_query, k=retrieval_depth, filters=filters
+            )
+            logger.debug("BM25 branch: %d docs", len(docs))
+            return docs
+        except Exception as e:
+            logger.warning(
+                "BM25 search failed (continuing with vector only): %s", e
+            )
+            return []
+
+    # Vector and BM25 branches are independent I/O workloads.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        vector_future = executor.submit(vector_branch)
+        bm25_future = executor.submit(bm25_branch)
+        vector_docs = vector_future.result()
+        bm25_docs = bm25_future.result()
 
     fused = _reciprocal_rank_fusion(
         vector_docs,

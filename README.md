@@ -122,6 +122,22 @@ security investigations. Use the current official Terraform CLI release,
 `v1.17.3`, and download Terraform and providers only from official HashiCorp
 channels.
 
+The deployment IAM identity also needs Lambda alias and provisioned-concurrency
+permissions for the API function:
+
+- `lambda:CreateAlias`
+- `lambda:UpdateAlias`
+- `lambda:GetAlias`
+- `lambda:DeleteAlias`
+- `lambda:ListAliases`
+- `lambda:PutProvisionedConcurrencyConfig`
+- `lambda:GetProvisionedConcurrencyConfig`
+- `lambda:DeleteProvisionedConcurrencyConfig`
+
+These permissions should be scoped to the `rag-platform-*` Lambda function
+resources. The API Lambda uses one provisioned execution environment by
+default; set `api_provisioned_concurrency=0` in Terraform to disable it.
+
 ### Amplify frontend deployment
 
 Configure the Amplify app with:

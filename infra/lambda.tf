@@ -10,6 +10,7 @@ resource "aws_lambda_function" "rag_api" {
 
   timeout     = 30
   memory_size = 1024
+  publish     = true
 
   environment {
     variables = {
@@ -42,6 +43,7 @@ resource "aws_lambda_function" "rag_api" {
       COGNITO_USER_POOL_ID = aws_cognito_user_pool.user_pool.id
       COGNITO_CLIENT_ID    = aws_cognito_user_pool_client.client.id
     }
+
   }
 
   dead_letter_config {
@@ -52,6 +54,21 @@ resource "aws_lambda_function" "rag_api" {
     aws_iam_role_policy_attachment.lambda_basic,
     aws_iam_role_policy_attachment.lambda_policy_attach,
   ]
+}
+
+resource "aws_lambda_alias" "rag_api_live" {
+  name             = "live"
+  description      = "Stable API Lambda alias with provisioned concurrency"
+  function_name    = aws_lambda_function.rag_api.function_name
+  function_version = aws_lambda_function.rag_api.version
+}
+
+resource "aws_lambda_provisioned_concurrency_config" "rag_api_live" {
+  function_name                     = aws_lambda_function.rag_api.function_name
+  qualifier                         = aws_lambda_alias.rag_api_live.name
+  provisioned_concurrent_executions = var.api_provisioned_concurrency
+
+  depends_on = [aws_lambda_alias.rag_api_live]
 }
 
 resource "aws_lambda_function" "rag_ingest_worker" {

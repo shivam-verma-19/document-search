@@ -5,6 +5,7 @@ source attribution, and LLM-only fallback.
 
 import importlib
 import os
+import threading
 import unittest.mock as mock
 from unittest.mock import MagicMock, patch
 
@@ -217,6 +218,19 @@ class TestPipelineRouting:
         rag = _load_rag(monkeypatch, router_answer="rag answer")
         result = rag.ask_question("what is ai")
         assert result == "rag answer"
+
+    def test_sub_query_searches_overlap(self, monkeypatch):
+        rag = _load_rag(monkeypatch)
+        barrier = threading.Barrier(2)
+
+        def search(query, **_kwargs):
+            barrier.wait(timeout=2)
+            return [_make_doc(query, query)]
+
+        monkeypatch.setattr(rag, "hybrid_search", search)
+        docs = rag._search_sub_queries(["first", "second"], {})
+
+        assert {doc.doc_id for doc in docs} == {"first", "second"}
 
     def test_no_docs_uses_llm_only_path(self, monkeypatch):
         # With no docs, fallback LLM path is used; answer is returned as-is

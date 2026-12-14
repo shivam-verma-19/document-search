@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from typing import Optional
 
@@ -36,6 +37,29 @@ RAG_TOP_K: int = 5
 LLM_MAX_RETRIES: int = 1
 
 TERSE_SYSTEM = "Reply concise. No filler. No preamble. Facts only."
+
+
+def _search_sub_queries(
+    sub_queries: list[str], filters: dict
+) -> list:
+    """Run independent sub-query searches concurrently and preserve query order."""
+    if len(sub_queries) == 1:
+        return hybrid_search(sub_queries[0], k=RAG_TOP_K, filters=filters)
+
+    with ThreadPoolExecutor(max_workers=min(8, len(sub_queries))) as executor:
+        search_results = executor.map(
+            lambda query: hybrid_search(query, k=RAG_TOP_K, filters=filters),
+            sub_queries,
+        )
+        gathered_docs = []
+        seen_ids = set()
+        for docs in search_results:
+            for doc in docs:
+                doc_id = getattr(doc, "doc_id", "") or doc.page_content
+                if doc_id not in seen_ids:
+                    seen_ids.add(doc_id)
+                    gathered_docs.append(doc)
+        return gathered_docs
 
 # ─── Forbidden-query filter ───────────────────────────────────────────────────
 
@@ -219,15 +243,7 @@ def ask_question(
     # Multi-step query decomposition
     sub_queries = decompose_query(query)
     if len(sub_queries) > 1:
-        gathered_docs = []
-        seen_ids = set()
-        for sq in sub_queries:
-            sq_docs = hybrid_search(sq, k=RAG_TOP_K, filters=filters)
-            for d in sq_docs:
-                did = getattr(d, "doc_id", "") or d.page_content
-                if did not in seen_ids:
-                    seen_ids.add(did)
-                    gathered_docs.append(d)
+        gathered_docs = _search_sub_queries(sub_queries, filters)
         docs = rerank_documents(query, gathered_docs, top_k=RAG_TOP_K)
     else:
         docs = hybrid_search(query, k=RAG_TOP_K, filters=filters)
@@ -356,15 +372,7 @@ def ask_question_stream(
 
     sub_queries = decompose_query(query)
     if len(sub_queries) > 1:
-        gathered_docs = []
-        seen_ids = set()
-        for sq in sub_queries:
-            sq_docs = hybrid_search(sq, k=RAG_TOP_K, filters=filters)
-            for d in sq_docs:
-                did = getattr(d, "doc_id", "") or d.page_content
-                if did not in seen_ids:
-                    seen_ids.add(did)
-                    gathered_docs.append(d)
+        gathered_docs = _search_sub_queries(sub_queries, filters)
         docs = rerank_documents(query, gathered_docs, top_k=RAG_TOP_K)
     else:
         docs = hybrid_search(query, k=RAG_TOP_K, filters=filters)
