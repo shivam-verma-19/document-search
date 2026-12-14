@@ -39,9 +39,7 @@ LLM_MAX_RETRIES: int = 1
 TERSE_SYSTEM = "Reply concise. No filler. No preamble. Facts only."
 
 
-def _search_sub_queries(
-    sub_queries: list[str], filters: dict
-) -> list:
+def _search_sub_queries(sub_queries: list[str], filters: dict) -> list:
     """Run independent sub-query searches concurrently and preserve query order."""
     if len(sub_queries) == 1:
         return hybrid_search(sub_queries[0], k=RAG_TOP_K, filters=filters)
@@ -60,6 +58,7 @@ def _search_sub_queries(
                     seen_ids.add(doc_id)
                     gathered_docs.append(doc)
         return gathered_docs
+
 
 # ─── Forbidden-query filter ───────────────────────────────────────────────────
 

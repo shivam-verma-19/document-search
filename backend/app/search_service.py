@@ -112,9 +112,7 @@ def hybrid_search(
         except Exception as e:
             if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
                 _block_embedding(60)
-            logger.warning(
-                "Vector search failed (continuing with keyword only): %s", e
-            )
+            logger.warning("Vector search failed (continuing with keyword only): %s", e)
             return []
 
     def bm25_branch() -> List[SearchDocument]:
@@ -125,9 +123,7 @@ def hybrid_search(
             logger.debug("BM25 branch: %d docs", len(docs))
             return docs
         except Exception as e:
-            logger.warning(
-                "BM25 search failed (continuing with vector only): %s", e
-            )
+            logger.warning("BM25 search failed (continuing with vector only): %s", e)
             return []
 
     # Vector and BM25 branches are independent I/O workloads.
