@@ -64,6 +64,8 @@ resource "aws_lambda_alias" "rag_api_live" {
 }
 
 resource "aws_lambda_provisioned_concurrency_config" "rag_api_live" {
+  count = var.api_provisioned_concurrency > 0 ? 1 : 0
+
   function_name                     = aws_lambda_function.rag_api.function_name
   qualifier                         = aws_lambda_alias.rag_api_live.name
   provisioned_concurrent_executions = var.api_provisioned_concurrency

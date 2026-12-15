@@ -135,8 +135,9 @@ permissions for the API function:
 - `lambda:DeleteProvisionedConcurrencyConfig`
 
 These permissions should be scoped to the `rag-platform-*` Lambda function
-resources. The API Lambda uses one provisioned execution environment by
-default; set `api_provisioned_concurrency=0` in Terraform to disable it.
+resources. Provisioned concurrency is disabled by default because the account
+currently has a 10-concurrency limit. Set `api_provisioned_concurrency` to a
+positive value only after increasing the account concurrency quota.
 
 ### Amplify frontend deployment
 

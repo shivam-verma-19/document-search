@@ -38,7 +38,7 @@ variable "gemini_api_key" {
 variable "api_provisioned_concurrency" {
   description = "Number of API Lambda execution environments kept warm"
   type        = number
-  default     = 1
+  default     = 0
 
   validation {
     condition     = var.api_provisioned_concurrency >= 0
