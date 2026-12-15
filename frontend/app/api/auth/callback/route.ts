@@ -31,10 +31,9 @@ function failedLogin(
     new URL("/login?error=callback_failed", baseUrl),
   );
   clearAuthCookies(response);
-  const hasDetails = details !== undefined && details !== null;
-  console.error(`[auth/callback] ${stage} failure`, {
-    hasDetails,
-  });
+  void reason;
+  void details;
+  console.error("[auth/callback] callback failure at stage=%s", stage);
   return response;
 }
 
