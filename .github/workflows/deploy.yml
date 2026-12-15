@@ -96,7 +96,6 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # 🔐 AWS Credentials
       - name: Configure AWS
         uses: aws-actions/configure-aws-credentials@v5
         with:

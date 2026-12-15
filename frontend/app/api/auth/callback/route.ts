@@ -31,9 +31,9 @@ function failedLogin(
     new URL("/login?error=callback_failed", baseUrl),
   );
   clearAuthCookies(response);
-  void reason;
-  void details;
-  console.error("[auth/callback] callback failure at stage=%s", stage);
+  const detailsSummary =
+    details === undefined ? "details=none" : `details_type=${typeof details}`;
+  console.error(`[auth/callback] ${stage}: ${reason} (${detailsSummary})`);
   return response;
 }
 
@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
     return failedLogin(
       config.baseUrl,
       "oauth_provider",
-      `Cognito returned OAuth error ${oauthError}.`,
+      "Cognito returned an OAuth error.",
       oauthErrorDescription
         ? `Provider description: ${oauthErrorDescription}`
         : "No provider description was returned.",
