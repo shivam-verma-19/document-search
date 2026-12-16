@@ -11,6 +11,12 @@ variable "project_name" {
 variable "frontend_origin" {
   description = "Frontend origin allowed for Cognito callbacks and API CORS"
   type        = string
+  default     = "https://document-search.amplify.app"
+}
+
+variable "local_frontend_origin" {
+  description = "Local frontend origin allowed for Cognito callbacks and sign-out"
+  type        = string
   default     = "http://localhost:3000"
 }
 

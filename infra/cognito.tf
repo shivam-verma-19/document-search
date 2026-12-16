@@ -7,7 +7,16 @@ locals {
     data.aws_caller_identity.current.account_id,
     replace(var.aws_region, "-", "")
   )
-  frontend_origin = trimsuffix(var.frontend_origin, "/")
+  frontend_origin       = trimsuffix(var.frontend_origin, "/")
+  local_frontend_origin = trimsuffix(var.local_frontend_origin, "/")
+  cognito_callback_urls = distinct([
+    "${local.frontend_origin}/api/auth/callback",
+    "${local.local_frontend_origin}/api/auth/callback",
+  ])
+  cognito_logout_urls = distinct([
+    local.frontend_origin,
+    local.local_frontend_origin,
+  ])
 }
 
 resource "aws_cognito_user_pool" "user_pool" {
@@ -58,8 +67,9 @@ resource "aws_cognito_user_pool_client" "client" {
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "email"]
-  callback_urls                        = ["${local.frontend_origin}/api/auth/callback"]
-  logout_urls                          = [local.frontend_origin]
+  callback_urls                        = local.cognito_callback_urls
+  default_redirect_uri                 = "${local.frontend_origin}/api/auth/callback"
+  logout_urls                          = local.cognito_logout_urls
   supported_identity_providers         = ["COGNITO"]
   read_attributes                      = ["email", "email_verified"]
   write_attributes                     = ["email"]

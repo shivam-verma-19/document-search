@@ -238,8 +238,18 @@ after changing the environment. `AUTH_DISABLED=true` is restricted to
 production, set it to the HTTPS website origin, deploy/apply Terraform with
 `-var="frontend_origin=https://your-site.example"`, and use the same origin in
 the frontend environment. The Terraform Cognito client registers
-`/api/auth/callback` and the site root as its callback and sign-out URLs.
+`/api/auth/callback` and the site root as callback and sign-out destinations
+for each configured frontend origin.
 API Gateway CORS is configured for this exact frontend origin.
+S3 upload CORS allows both `frontend_origin` and `local_frontend_origin`.
+
+The Cognito client also allows the local frontend origin configured by
+`local_frontend_origin` (default `http://localhost:3000`), so local development
+and the Amplify site can use the same client. Terraform sets the Amplify
+callback as the default redirect URI; the app sends its explicit callback URL
+from `AUTH_BASE_URL` for each login. Keep these values in Terraform because the
+GitHub Actions deploy workflow applies Terraform on pushes to `main`, which
+will overwrite manual Cognito console edits.
 
 The user pool accepts public self-registration and uses username as the
 sign-in name. A Cognito pre-sign-up Lambda requires a valid email without

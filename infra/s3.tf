@@ -27,7 +27,10 @@ resource "aws_s3_bucket_cors_configuration" "uploads" {
   cors_rule {
     allowed_headers = ["Content-Type"]
     allowed_methods = ["POST"]
-    allowed_origins = [trimsuffix(var.frontend_origin, "/")]
+    allowed_origins = distinct([
+      trimsuffix(var.frontend_origin, "/"),
+      trimsuffix(var.local_frontend_origin, "/"),
+    ])
     expose_headers  = ["ETag"]
     max_age_seconds = 300
   }
