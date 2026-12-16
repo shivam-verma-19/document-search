@@ -178,6 +178,11 @@ proxies API requests server-side, so browser JavaScript does not handle tokens.
 Access tokens last 60 minutes and refresh tokens last 30 days. Sign out clears
 the app session and the Cognito hosted-login session.
 
+The Cognito-hosted sign-in and password-recovery screens use the shared theme in
+`infra/cognito-hosted-ui.css`. Apply the Terraform configuration to publish theme
+changes to the user pool. Cognito continues to own the forms and authentication
+flow; the stylesheet only changes their presentation and interaction states.
+
 For local development, create `frontend/.env.local` and set the values from
 Terraform:
 

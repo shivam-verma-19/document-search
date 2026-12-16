@@ -77,6 +77,12 @@ resource "aws_cognito_user_pool_client" "client" {
   }
 }
 
+resource "aws_cognito_user_pool_ui_customization" "hosted_login" {
+  user_pool_id = aws_cognito_user_pool.user_pool.id
+  client_id    = aws_cognito_user_pool_client.client.id
+  css          = file("${path.module}/cognito-hosted-ui.css")
+}
+
 resource "aws_lambda_permission" "cognito_pre_signup" {
   statement_id   = "AllowCognitoPreSignup"
   action         = "lambda:InvokeFunction"

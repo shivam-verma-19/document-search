@@ -16,6 +16,7 @@ export default function RootLayout({
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const isLoginPage = pathname === "/login";
 
   const navItems = [
     { name: "Overview", href: "/", icon: "dashboard" as const },
@@ -33,38 +34,40 @@ export default function RootLayout({
       <body>
         <AuthProvider>
           <div className="app-shell">
-            <header className="topbar">
-              <Link href="/" className="brand" aria-label="Relay overview">
-                <span className="brand-mark"><Icon name="spark" size={18} /></span>
-                <span>Relay</span>
-              </Link>
-              <button
-                className="icon-button mobile-menu-button"
-                type="button"
-                aria-label="Toggle navigation"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((open) => !open)}
-              >
-                <Icon name="menu" />
-              </button>
-              <div className={`topbar-actions ${menuOpen ? "is-open" : ""}`}>
-                <nav className="primary-nav" aria-label="Primary navigation">
-                  {navItems.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`nav-item ${pathname === item.href ? "active" : ""}`}
-                      onClick={() => setMenuOpen(false)}
-                    >
-                      <Icon name={item.icon} size={18} />
-                      <span>{item.name}</span>
-                    </Link>
-                  ))}
-                </nav>
-                <AuthControls />
-              </div>
-            </header>
-            <main className="workspace">
+            {!isLoginPage && (
+              <header className="topbar">
+                <Link href="/" className="brand" aria-label="Relay overview">
+                  <span className="brand-mark"><Icon name="spark" size={18} /></span>
+                  <span>Relay</span>
+                </Link>
+                <button
+                  className="icon-button mobile-menu-button"
+                  type="button"
+                  aria-label="Toggle navigation"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((open) => !open)}
+                >
+                  <Icon name="menu" />
+                </button>
+                <div className={`topbar-actions ${menuOpen ? "is-open" : ""}`}>
+                  <nav className="primary-nav" aria-label="Primary navigation">
+                    {navItems.map((item) => (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        className={`nav-item ${pathname === item.href ? "active" : ""}`}
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        <Icon name={item.icon} size={18} />
+                        <span>{item.name}</span>
+                      </Link>
+                    ))}
+                  </nav>
+                  <AuthControls />
+                </div>
+              </header>
+            )}
+            <main className={`workspace ${isLoginPage ? "login-workspace" : ""}`}>
               <ErrorBoundary>{children}</ErrorBoundary>
             </main>
           </div>

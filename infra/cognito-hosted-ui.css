@@ -1,0 +1,254 @@
+:root {
+  --relay-ink: #192b26;
+  --relay-ink-raised: #2b443a;
+  --relay-paper: #fffdf7;
+  --relay-copy: #26352f;
+  --relay-muted: #68756e;
+  --relay-line: #d9dfd8;
+  --relay-mint: #a7d6b8;
+  --relay-focus: #6aab85;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--relay-copy);
+  background-color: var(--relay-ink);
+  background-image:
+    linear-gradient(rgba(245, 242, 233, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(245, 242, 233, 0.035) 1px, transparent 1px),
+    radial-gradient(ellipse at 18% 80%, rgba(116, 163, 132, 0.22), transparent 42%),
+    linear-gradient(135deg, #192b26, #263d33);
+  background-size: 44px 44px, 44px 44px, auto, auto;
+  font-family: "Segoe UI", "Avenir Next", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.container {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+}
+
+.modal-dialog {
+  width: min(440px, 100%);
+  margin: 0;
+}
+
+.modal-content.background-customizable {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  border-radius: 18px;
+  background: var(--relay-paper);
+  box-shadow: 0 28px 76px rgba(0, 0, 0, 0.28);
+}
+
+.banner-customizable {
+  position: relative;
+  display: flex;
+  min-height: 98px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px 34px;
+  background:
+    radial-gradient(circle at 90% 15%, rgba(167, 214, 184, 0.15), transparent 34%),
+    var(--relay-ink);
+}
+
+.banner-customizable::before {
+  color: var(--relay-paper);
+  content: "RELAY";
+  font-family: "Segoe UI", "Avenir Next", Arial, sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+}
+
+.banner-customizable::after {
+  margin-top: 5px;
+  color: var(--relay-mint);
+  content: "DOCUMENT INTELLIGENCE";
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+.logo-customizable {
+  max-width: 128px;
+  max-height: 38px;
+}
+
+.modal-body {
+  padding: 32px 34px 34px;
+}
+
+.modal-body h1 {
+  margin: 0 0 10px;
+  color: var(--relay-ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(29px, 5vw, 35px);
+  font-weight: 400;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+.textDescription-customizable {
+  margin: 0 0 24px;
+  color: var(--relay-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.label-customizable {
+  display: block;
+  margin: 0 0 8px;
+  color: var(--relay-copy);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.inputField-customizable {
+  width: 100%;
+  min-height: 48px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--relay-line);
+  border-radius: 9px;
+  outline: none;
+  background: #fff;
+  box-shadow: none;
+  color: var(--relay-copy);
+  font-family: inherit;
+  font-size: 14px;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+}
+
+.inputField-customizable::placeholder {
+  color: #8a958e;
+}
+
+.inputField-customizable:hover {
+  border-color: #9eada2;
+}
+
+.inputField-customizable:focus {
+  border-color: var(--relay-focus);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(106, 171, 133, 0.17);
+}
+
+.submitButton-customizable {
+  width: 100%;
+  min-height: 49px;
+  margin-top: 8px;
+  border: 1px solid var(--relay-ink);
+  border-radius: 9px;
+  background: var(--relay-ink);
+  box-shadow: 0 5px 12px rgba(25, 43, 38, 0.14);
+  color: var(--relay-paper);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+
+.submitButton-customizable:hover {
+  transform: translateY(-1px);
+  border-color: var(--relay-ink-raised);
+  background: var(--relay-ink-raised);
+  box-shadow: 0 8px 18px rgba(25, 43, 38, 0.2);
+}
+
+.submitButton-customizable:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 6px rgba(25, 43, 38, 0.15);
+}
+
+.submitButton-customizable:focus-visible,
+.redirect-customizable:focus-visible,
+.modal-body a:focus-visible {
+  outline: 3px solid var(--relay-focus);
+  outline-offset: 3px;
+}
+
+.redirect-customizable,
+.modal-body a {
+  color: #426d53;
+  font-size: 12px;
+  text-decoration: none;
+  transition: color 140ms ease;
+}
+
+.redirect-customizable:hover,
+.modal-body a:hover {
+  color: var(--relay-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.modal-body p.redirect-customizable {
+  margin: 22px 0 0;
+  color: var(--relay-muted);
+  line-height: 1.6;
+  text-align: center;
+}
+
+.errorMessage-customizable {
+  padding: 11px 13px;
+  border: 1px solid rgba(166, 70, 57, 0.2);
+  border-radius: 8px;
+  background: #fbefeb;
+  color: #9d4036;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.legalText-customizable {
+  color: var(--relay-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+@media (max-width: 480px) {
+  .container {
+    padding: 18px 14px;
+  }
+
+  .modal-dialog {
+    width: 100%;
+  }
+
+  .modal-body {
+    padding: 26px 22px 28px;
+  }
+
+  .banner-customizable {
+    min-height: 84px;
+    padding: 17px 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inputField-customizable,
+  .submitButton-customizable,
+  .redirect-customizable,
+  .modal-body a {
+    transition: none;
+  }
+
+  .submitButton-customizable:hover,
+  .submitButton-customizable:active {
+    transform: none;
+  }
+}
