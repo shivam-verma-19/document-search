@@ -4,7 +4,6 @@ import time
 import uuid
 
 import boto3
-from boto3.dynamodb.conditions import Attr, Key
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
 
@@ -58,12 +57,19 @@ def get_metrics(window_seconds: int | None = None, user_id: str | None = None):
             if user_id:
                 response = _get_table().query(
                     IndexName="user-timestamp-index",
-                    KeyConditionExpression=Key("user_id").eq(user_id)
-                    & Key("timestamp").gte(since),
-                    ProjectionExpression="id, #query, #ts, latency, source, user_id",
+                    KeyConditionExpression="#user_id = :user_id AND #ts >= :since",
+                    ProjectionExpression="#id, #query, #ts, #latency, #source, #user_id",
                     ExpressionAttributeNames={
+                        "#id": "id",
                         "#query": "query",
                         "#ts": "timestamp",
+                        "#latency": "latency",
+                        "#source": "source",
+                        "#user_id": "user_id",
+                    },
+                    ExpressionAttributeValues={
+                        ":user_id": user_id,
+                        ":since": since,
                     },
                     **(
                         {"ExclusiveStartKey": last_evaluated_key}
@@ -73,12 +79,17 @@ def get_metrics(window_seconds: int | None = None, user_id: str | None = None):
                 )
             else:
                 response = _get_table().scan(
-                    ProjectionExpression="id, #query, #ts, latency, source, user_id",
-                    FilterExpression=Attr("timestamp").gte(since),
+                    ProjectionExpression="#id, #query, #ts, #latency, #source, #user_id",
+                    FilterExpression="#ts >= :since",
                     ExpressionAttributeNames={
+                        "#id": "id",
                         "#query": "query",
                         "#ts": "timestamp",
+                        "#latency": "latency",
+                        "#source": "source",
+                        "#user_id": "user_id",
                     },
+                    ExpressionAttributeValues={":since": since},
                     **(
                         {"ExclusiveStartKey": last_evaluated_key}
                         if last_evaluated_key

@@ -70,6 +70,10 @@ class TestMetrics:
             mock_table.query.call_args.kwargs["ExpressionAttributeNames"]["#query"]
             == "query"
         )
+        assert (
+            mock_table.query.call_args.kwargs["ExpressionAttributeNames"]["#source"]
+            == "source"
+        )
         mock_table.scan.assert_not_called()
 
     def test_get_metrics_paginates(self):
