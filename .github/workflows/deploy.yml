@@ -158,7 +158,6 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint, test, package]
     if: github.event_name == 'push' && github.ref == 'refs/heads/prod'
-    environment: prod
     steps:
       - uses: actions/checkout@v6
 

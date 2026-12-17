@@ -60,8 +60,11 @@ def get_metrics(window_seconds: int | None = None, user_id: str | None = None):
                     IndexName="user-timestamp-index",
                     KeyConditionExpression=Key("user_id").eq(user_id)
                     & Key("timestamp").gte(since),
-                    ProjectionExpression="id, query, #ts, latency, source, user_id",
-                    ExpressionAttributeNames={"#ts": "timestamp"},
+                    ProjectionExpression="id, #query, #ts, latency, source, user_id",
+                    ExpressionAttributeNames={
+                        "#query": "query",
+                        "#ts": "timestamp",
+                    },
                     **(
                         {"ExclusiveStartKey": last_evaluated_key}
                         if last_evaluated_key
@@ -70,9 +73,12 @@ def get_metrics(window_seconds: int | None = None, user_id: str | None = None):
                 )
             else:
                 response = _get_table().scan(
-                    ProjectionExpression="id, query, #ts, latency, source, user_id",
+                    ProjectionExpression="id, #query, #ts, latency, source, user_id",
                     FilterExpression=Attr("timestamp").gte(since),
-                    ExpressionAttributeNames={"#ts": "timestamp"},
+                    ExpressionAttributeNames={
+                        "#query": "query",
+                        "#ts": "timestamp",
+                    },
                     **(
                         {"ExclusiveStartKey": last_evaluated_key}
                         if last_evaluated_key

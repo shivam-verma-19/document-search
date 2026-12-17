@@ -38,7 +38,7 @@ class TestIndexDocument:
         with patch.object(m, "_get_client", return_value=mock_client):
             m.index_document("d", "txt", embedding=[0.1, 0.2], metadata={"user": "u1"})
         call_kwargs = mock_client.put_vectors.call_args[1]
-        vec_meta = call_kwargs["Vectors"][0]["Metadata"]
+        vec_meta = call_kwargs["vectors"][0]["metadata"]
         assert vec_meta["user"] == "u1"
         assert vec_meta["text"] == "txt"
 
@@ -48,9 +48,9 @@ class TestSearchDocuments:
         _reset()
         mock_client = MagicMock()
         mock_client.query_vectors.return_value = {
-            "Vectors": [
-                {"Key": "k1", "Metadata": {"text": "hello", "source": "file.txt"}},
-                {"Key": "k2", "Metadata": {"text": "world"}},
+            "vectors": [
+                {"key": "k1", "metadata": {"text": "hello", "source": "file.txt"}},
+                {"key": "k2", "metadata": {"text": "world"}},
             ]
         }
         with patch.object(m, "_get_client", return_value=mock_client):
@@ -64,7 +64,7 @@ class TestSearchDocuments:
     def test_empty_response_returns_empty_list(self):
         _reset()
         mock_client = MagicMock()
-        mock_client.query_vectors.return_value = {"Vectors": []}
+        mock_client.query_vectors.return_value = {"vectors": []}
         with patch.object(m, "_get_client", return_value=mock_client):
             result = m.search_documents([0.1] * 768, k=5)
         assert result == []
@@ -73,9 +73,9 @@ class TestSearchDocuments:
         _reset()
         mock_client = MagicMock()
         mock_client.query_vectors.return_value = {
-            "Vectors": [
-                {"Key": "k1", "Metadata": {"text": "hello", "file_type": "pdf"}},
-                {"Key": "k2", "Metadata": {"text": "world", "file_type": "txt"}},
+            "vectors": [
+                {"key": "k1", "metadata": {"text": "hello", "file_type": "pdf"}},
+                {"key": "k2", "metadata": {"text": "world", "file_type": "txt"}},
             ]
         }
         with patch.object(m, "_get_client", return_value=mock_client):
@@ -87,14 +87,14 @@ class TestSearchDocuments:
         _reset()
         mock_client = MagicMock()
         mock_client.query_vectors.return_value = {
-            "Vectors": [
+            "vectors": [
                 {
-                    "Key": "a",
-                    "Metadata": {"text": "first", "user_id": "user-a"},
+                    "key": "a",
+                    "metadata": {"text": "first", "user_id": "user-a"},
                 },
                 {
-                    "Key": "b",
-                    "Metadata": {"text": "second", "user_id": "user-b"},
+                    "key": "b",
+                    "metadata": {"text": "second", "user_id": "user-b"},
                 },
             ]
         }
@@ -113,9 +113,9 @@ class TestSearchSimilar:
         _reset()
         mock_client = MagicMock()
         mock_client.query_vectors.return_value = {
-            "Vectors": [
-                {"Key": "k1", "Metadata": {"text": "chunk one"}},
-                {"Key": "k2", "Metadata": {"text": "chunk two"}},
+            "vectors": [
+                {"key": "k1", "metadata": {"text": "chunk one"}},
+                {"key": "k2", "metadata": {"text": "chunk two"}},
             ]
         }
         with patch.object(m, "_get_client", return_value=mock_client):
@@ -127,7 +127,7 @@ class TestGetDocument:
     def test_returns_none_when_not_found(self):
         _reset()
         mock_client = MagicMock()
-        mock_client.get_vectors.return_value = {"Vectors": []}
+        mock_client.get_vectors.return_value = {"vectors": []}
         with patch.object(m, "_get_client", return_value=mock_client):
             assert m.get_document("missing") is None
 
@@ -135,7 +135,7 @@ class TestGetDocument:
         _reset()
         mock_client = MagicMock()
         mock_client.get_vectors.return_value = {
-            "Vectors": [{"Key": "k1", "Metadata": {"text": "content", "tag": "x"}}]
+            "vectors": [{"key": "k1", "metadata": {"text": "content", "tag": "x"}}]
         }
         with patch.object(m, "_get_client", return_value=mock_client):
             result = m.get_document("k1")
@@ -157,10 +157,10 @@ class TestDeleteDocument:
         _reset()
         mock_client = MagicMock()
         mock_client.get_vectors.return_value = {
-            "Vectors": [
+            "vectors": [
                 {
-                    "Key": "base#0",
-                    "Metadata": {"user_id": "owner-a"},
+                    "key": "base#0",
+                    "metadata": {"user_id": "owner-a"},
                 }
             ]
         }
@@ -175,9 +175,9 @@ class TestDeleteDocument:
         mock_paginator = MagicMock()
         mock_paginator.paginate.return_value = [
             {
-                "Vectors": [
-                    {"Key": "base#0", "Metadata": {"user_id": "owner-a"}},
-                    {"Key": "base#1", "Metadata": {"user_id": "owner-b"}},
+                "vectors": [
+                    {"key": "base#0", "metadata": {"user_id": "owner-a"}},
+                    {"key": "base#1", "metadata": {"user_id": "owner-b"}},
                 ]
             }
         ]
@@ -185,19 +185,19 @@ class TestDeleteDocument:
         with patch.object(m, "_get_client", return_value=mock_client):
             result = m.delete_document("base", user_id="owner-a")
         mock_paginator.paginate.assert_called_once_with(
-            VectorBucketName=m.VECTOR_BUCKET_NAME,
-            IndexName=m.VECTOR_INDEX_NAME,
-            ReturnMetadata=True,
+            vectorBucketName=m.VECTOR_BUCKET_NAME,
+            indexName=m.VECTOR_INDEX_NAME,
+            returnMetadata=True,
         )
         mock_client.delete_vectors.assert_called_once()
-        assert mock_client.delete_vectors.call_args.kwargs["Keys"] == ["base#0"]
+        assert mock_client.delete_vectors.call_args.kwargs["keys"] == ["base#0"]
         assert result["deleted_count"] == 1
 
     def test_not_found_returns_not_found(self):
         _reset()
         mock_client = MagicMock()
         mock_paginator = MagicMock()
-        mock_paginator.paginate.return_value = [{"Vectors": []}]
+        mock_paginator.paginate.return_value = [{"vectors": []}]
         mock_client.get_paginator.return_value = mock_paginator
         with patch.object(m, "_get_client", return_value=mock_client):
             result = m.delete_document("nonexistent-base-id")
@@ -210,10 +210,10 @@ class TestDeleteDocument:
         mock_paginator = MagicMock()
         mock_paginator.paginate.return_value = [
             {
-                "Vectors": [
-                    {"Key": "base#0"},
-                    {"Key": "base#1"},
-                    {"Key": "other#0"},
+                "vectors": [
+                    {"key": "base#0"},
+                    {"key": "base#1"},
+                    {"key": "other#0"},
                 ]
             }
         ]
@@ -230,11 +230,11 @@ class TestGetAllDocuments:
         mock_paginator = MagicMock()
         mock_paginator.paginate.return_value = [
             {
-                "Vectors": [
-                    {"Metadata": {"text": "text1"}},
-                    {"Metadata": {"text": "text2"}},
-                    {"Metadata": {}},
-                    {"Metadata": {"text": ""}},
+                "vectors": [
+                    {"metadata": {"text": "text1"}},
+                    {"metadata": {"text": "text2"}},
+                    {"metadata": {}},
+                    {"metadata": {"text": ""}},
                 ]
             }
         ]

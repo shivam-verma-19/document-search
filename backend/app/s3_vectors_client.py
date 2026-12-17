@@ -45,13 +45,13 @@ def index_document(doc_id, text, embedding=None, metadata=None):
         )
 
     _get_client().put_vectors(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        Vectors=[
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        vectors=[
             {
-                "Key": str(doc_id),
-                "Data": {"Float32": embedding},
-                "Metadata": {"text": text, **metadata},
+                "key": str(doc_id),
+                "data": {"float32": embedding},
+                "metadata": {"text": text, **metadata},
             }
         ],
     )
@@ -81,21 +81,23 @@ def search_documents(
     """
     fetch_k = max(k * 4, 20) if filters else k
     response = _get_client().query_vectors(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        QueryVector={"Float32": query_embedding},
-        TopK=fetch_k,
-        ReturnMetadata=True,
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        queryVector={"float32": query_embedding},
+        topK=fetch_k,
+        returnMetadata=True,
     )
     docs = []
-    for item in response.get("Vectors", []):
-        meta = item.get("Metadata", {})
-        # S3 Vectors returns Score in the query response
-        score = float(item.get("Score", 1.0))
+    for item in response.get("vectors", []):
+        meta = item.get("metadata", {})
+        # Cosine distance is returned for cosine indexes. Convert it to a
+        # similarity score so the existing threshold behavior is preserved.
+        distance = float(item.get("distance", 0.0))
+        score = 1.0 - distance
 
         if score < score_threshold:
             logger.debug(
-                f"Filtered chunk {item.get('Key')} — score {score:.3f} < threshold {score_threshold:.3f}"
+                f"Filtered chunk {item.get('key')} — score {score:.3f} < threshold {score_threshold:.3f}"
             )
             continue
 
@@ -129,7 +131,7 @@ def search_documents(
 
         docs.append(
             {
-                "_id": item["Key"],
+                "_id": item["key"],
                 "_source": {
                     "text": meta.get("text", ""),
                     "metadata": {
@@ -153,17 +155,18 @@ def search_similar(query_embedding, k=5) -> list[str]:
 def get_document(doc_id):
     """Fetch a single document by key."""
     response = _get_client().get_vectors(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        Keys=[str(doc_id)],
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        keys=[str(doc_id)],
+        returnMetadata=True,
     )
-    items = response.get("Vectors", [])
+    items = response.get("vectors", [])
     if not items:
         return None
     item = items[0]
-    meta = item.get("Metadata", {})
+    meta = item.get("metadata", {})
     return {
-        "_id": item["Key"],
+        "_id": item["key"],
         "_source": {
             "text": meta.get("text", ""),
             "metadata": {k: v for k, v in meta.items() if k != "text"},
@@ -177,14 +180,14 @@ def get_documents_by_doc_base_id(doc_base_id: str) -> list[dict]:
     prefix = f"{doc_base_id}#"
     docs: list[dict] = []
     for page in paginator.paginate(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        ReturnMetadata=True,
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        returnMetadata=True,
     ):
-        for vector in page.get("Vectors", []):
-            key = str(vector.get("Key", ""))
+        for vector in page.get("vectors", []):
+            key = str(vector.get("key", ""))
             if key.startswith(prefix):
-                meta = vector.get("Metadata", {})
+                meta = vector.get("metadata", {})
                 docs.append(
                     {
                         "_id": key,
@@ -204,13 +207,13 @@ def _find_keys_for_doc_base_id(
     prefix = f"{doc_base_id}#"
     keys: list[str] = []
     for page in paginator.paginate(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        ReturnMetadata=user_id is not None,
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        returnMetadata=user_id is not None,
     ):
-        for vector in page.get("Vectors", []):
-            key = str(vector.get("Key", ""))
-            owner_id = vector.get("Metadata", {}).get("user_id")
+        for vector in page.get("vectors", []):
+            key = str(vector.get("key", ""))
+            owner_id = vector.get("metadata", {}).get("user_id")
             if key.startswith(prefix) and (user_id is None or owner_id == user_id):
                 keys.append(key)
     return keys
@@ -235,9 +238,9 @@ def delete_document(doc_id, user_id: str | None = None):
         return {"result": "not_found", "_id": key_str, "deleted_count": 0}
 
     _get_client().delete_vectors(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        Keys=keys,
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        keys=keys,
     )
     return {"result": "deleted", "_id": key_str, "deleted_count": len(keys)}
 
@@ -247,14 +250,14 @@ def reset_collection():
     paginator = _get_client().get_paginator("list_vectors")
     keys = []
     for page in paginator.paginate(
-        VectorBucketName=VECTOR_BUCKET_NAME, IndexName=VECTOR_INDEX_NAME
+        vectorBucketName=VECTOR_BUCKET_NAME, indexName=VECTOR_INDEX_NAME
     ):
-        keys.extend(v["Key"] for v in page.get("Vectors", []))
+        keys.extend(v["key"] for v in page.get("vectors", []))
     if keys:
         _get_client().delete_vectors(
-            VectorBucketName=VECTOR_BUCKET_NAME,
-            IndexName=VECTOR_INDEX_NAME,
-            Keys=keys,
+            vectorBucketName=VECTOR_BUCKET_NAME,
+            indexName=VECTOR_INDEX_NAME,
+            keys=keys,
         )
 
 
@@ -267,12 +270,12 @@ def get_all_documents() -> list[str]:
     paginator = _get_client().get_paginator("list_vectors")
     texts = []
     for page in paginator.paginate(
-        VectorBucketName=VECTOR_BUCKET_NAME,
-        IndexName=VECTOR_INDEX_NAME,
-        ReturnMetadata=True,
+        vectorBucketName=VECTOR_BUCKET_NAME,
+        indexName=VECTOR_INDEX_NAME,
+        returnMetadata=True,
     ):
-        for v in page.get("Vectors", []):
-            t = v.get("Metadata", {}).get("text", "")
+        for v in page.get("vectors", []):
+            t = v.get("metadata", {}).get("text", "")
             if t:
                 texts.append(t)
     return texts
