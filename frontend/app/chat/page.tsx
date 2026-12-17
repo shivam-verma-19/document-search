@@ -147,7 +147,11 @@ export default function ChatPage() {
           buffer = events.pop() || "";
 
           for (const event of events) {
-            const data = event.trim().replace(/^data:\s*/, "");
+            const data = event.startsWith("data: ")
+              ? event.slice(6)
+              : event.startsWith("data:")
+                ? event.slice(5)
+                : "";
             if (!data || data === "[DONE]") continue;
 
             let payload:

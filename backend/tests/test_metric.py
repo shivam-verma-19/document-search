@@ -65,6 +65,11 @@ class TestMetrics:
         assert result == []
         mock_table.query.assert_called_once()
         assert mock_table.query.call_args.kwargs["IndexName"] == "user-timestamp-index"
+        assert "#query" in mock_table.query.call_args.kwargs["ProjectionExpression"]
+        assert (
+            mock_table.query.call_args.kwargs["ExpressionAttributeNames"]["#query"]
+            == "query"
+        )
         mock_table.scan.assert_not_called()
 
     def test_get_metrics_paginates(self):

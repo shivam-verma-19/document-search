@@ -2,6 +2,8 @@ import asyncio
 import logging
 import os
 import sys
+import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Optional
@@ -34,6 +36,7 @@ from .document_repository import SearchDocument
 from .errors import ErrorResponse, RAGException, public_error_payload
 from .metrics import get_metrics
 from .rag import ask_question, ask_question_stream, summarize_doc
+from .structured_logging import log_event
 
 settings = get_settings()
 
@@ -153,6 +156,62 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+_API_ACTIONS = {
+    "metrics": "metrics.read",
+    "upload": "ingest.upload",
+    "presign_upload": "ingest.presign",
+    "complete_upload": "ingest.complete",
+}
+request_logger = logging.getLogger("backend.api.request")
+
+
+class RequestLoggingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        started = time.perf_counter()
+        aws_event = request.scope.get("aws.event", {})
+        request_context = {}
+        if isinstance(aws_event, dict):
+            event_context = aws_event.get("requestContext")
+            if isinstance(event_context, dict):
+                request_context = event_context
+        lambda_context = request.scope.get("aws.context")
+        request_id = (
+            getattr(lambda_context, "aws_request_id", None)
+            or request_context.get("requestId")
+            or request.headers.get("x-amzn-trace-id")
+            or uuid.uuid4().hex
+        )
+
+        try:
+            response = await call_next(request)
+        except Exception:
+            self._log_request(request, request_id, 500, started)
+            raise
+
+        self._log_request(request, request_id, response.status_code, started)
+        return response
+
+    @staticmethod
+    def _log_request(
+        request: Request, request_id: str, status_code: int, started: float
+    ) -> None:
+        route = request.scope.get("route")
+        route_name = getattr(route, "name", None)
+        log_event(
+            request_logger,
+            logging.INFO,
+            service="api",
+            action=_API_ACTIONS.get(route_name, route_name or "unmatched"),
+            request_id=request_id,
+            method=request.method,
+            route=getattr(route, "path", "unmatched"),
+            status_code=status_code,
+            duration_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
+
+
+app.add_middleware(RequestLoggingMiddleware)
 
 
 @app.exception_handler(RateLimitExceeded)

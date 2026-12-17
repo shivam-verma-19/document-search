@@ -105,15 +105,19 @@ is deployed separately with AWS Amplify.
 
 ### Backend deployment
 
-The deployment workflow runs on pushes to `main` and requires these GitHub
-Actions repository secrets:
+The workflow runs lint and tests on every branch and pull request. It packages
+and deploys the backend only when code is pushed to the protected `prod`
+branch. Create `prod` from a tested `main`, then protect it under
+**Settings → Branches** so changes require a reviewed pull request and passing
+checks. Store these credentials as repository secrets under
+**Settings → Secrets and variables → Actions**:
 
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
 - `GEMINI_API_KEY`
 
-The workflow validates Terraform, packages the Lambda code, runs
-`terraform plan`, and applies the infrastructure. It also uses the committed
+The production workflow validates Terraform, packages the Lambda code, and
+applies the infrastructure. It also uses the committed
 `infra/.terraform.lock.hcl` file to pin the AWS provider dependency.
 
 Terraform provider dependencies should remain pinned in version control.
@@ -141,6 +145,22 @@ positive value only after increasing the account concurrency quota.
 
 ### Amplify frontend deployment
 
+Amplify's connected-branch auto-builds are configured in the Amplify Console;
+the GitHub Actions workflow does not control frontend builds. Set the
+production Amplify app's production branch to `prod` and enable automatic
+builds for it. Disconnect `main` from that production app; pushes to `main`
+and other branches then run CI checks only. If you need a live frontend for
+testing, use a separate staging Amplify app or branch preview with staging
+environment variables and isolated Cognito/backend resources. Never point a
+test frontend at production data or production credentials.
+
+GitHub Environments are not used by this workflow, so the repository secrets
+are shared by jobs that can read them. Protecting `prod` prevents unreviewed
+changes from triggering the Amplify production build and backend deployment.
+If you require an additional approval before the frontend or backend goes live,
+disable Amplify auto-builds and use GitHub branch protection or Environments
+once the Environments settings page works.
+
 Configure the Amplify app with:
 
 - **Root directory:** `frontend`
@@ -167,6 +187,17 @@ are server-side configuration and should not use a `NEXT_PUBLIC_` prefix.
 
 After changing Amplify environment variables, redeploy the app. The deployed
 frontend URL can be found under **Amplify Console → Hosting → Deployments**.
+
+API request logs include JSON fields for `service`, `action`, `request_id`,
+`method`, `route`, `status_code`, and `duration_ms`. Ingestion worker events
+include `service`, `action`, `request_id`, `message_id`, `status`, and
+`duration_ms`. Use CloudWatch Logs Insights to filter, for example:
+
+```text
+fields @timestamp, action, status_code, duration_ms, request_id
+| filter action = "metrics.read"
+| sort @timestamp desc
+```
 
 ## Authentication
 
@@ -249,7 +280,7 @@ The Cognito client also allows the local frontend origin configured by
 and the Amplify site can use the same client. Terraform sets the Amplify
 callback as the default redirect URI; the app sends its explicit callback URL
 from `AUTH_BASE_URL` for each login. Keep these values in Terraform because the
-GitHub Actions deploy workflow applies Terraform on pushes to `main`, which
+GitHub Actions deploy workflow applies Terraform on pushes to `prod`, which
 will overwrite manual Cognito console edits.
 
 The user pool accepts public self-registration and uses username as the
