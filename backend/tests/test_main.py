@@ -1,3 +1,4 @@
+import json
 import os
 from unittest.mock import MagicMock, patch
 
@@ -168,6 +169,27 @@ class TestMainRoutes:
         resp = client.get("/metrics", headers={"Authorization": "Bearer fake"})
         assert resp.status_code == 200
         assert isinstance(resp.json(), list)
+
+    def test_metrics_request_log_includes_action_metadata(self, client, monkeypatch):
+        import backend.app.main as main_mod
+
+        log_event = MagicMock()
+        monkeypatch.setattr(main_mod.request_logger, "log", log_event)
+
+        response = client.get(
+            "/metrics",
+            headers={"Authorization": "Bearer fake"},
+        )
+
+        assert response.status_code == 200
+        event = json.loads(log_event.call_args.args[1])
+        assert event["service"] == "api"
+        assert event["action"] == "metrics.read"
+        assert event["method"] == "GET"
+        assert event["route"] == "/metrics"
+        assert event["status_code"] == 200
+        assert event["request_id"]
+        assert isinstance(event["duration_ms"], float)
 
     def test_manual_evaluation_endpoint(self, client, monkeypatch):
         import importlib
