@@ -181,7 +181,9 @@ def _source_contract(docs: list) -> list[dict]:
         sources.append(
             {
                 "id": getattr(doc, "doc_id", "") or f"chunk-{index}",
-                "filename": metadata.get("filename") or metadata.get("source") or "unknown",
+                "filename": metadata.get("filename")
+                or metadata.get("source")
+                or "unknown",
                 "chunk_index": metadata.get("chunk_index"),
                 "section": metadata.get("section_header"),
                 "text": doc.page_content,
@@ -195,8 +197,7 @@ def _has_relevant_context(docs: list) -> bool:
     relevant = [
         doc
         for doc in docs
-        if float(getattr(doc, "score", 1.0) or 0.0)
-        >= RETRIEVAL_SCORE_THRESHOLD
+        if float(getattr(doc, "score", 1.0) or 0.0) >= RETRIEVAL_SCORE_THRESHOLD
     ]
     return len(relevant) >= MIN_DOCS_FOR_RAG
 
