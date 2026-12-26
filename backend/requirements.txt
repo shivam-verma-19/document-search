@@ -17,7 +17,7 @@ pytest
 moto
 google-genai
 torch
-transformers>=4.41.0
+transformers>=5.27.1
 accelerate
 sentence-transformers
 groq
