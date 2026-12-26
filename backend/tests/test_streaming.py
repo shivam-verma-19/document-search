@@ -117,7 +117,24 @@ class TestAskQuestionStream:
         monkeypatch.setattr(rag_mod, "get_cached_answer", lambda q: None)
         monkeypatch.setattr(rag_mod, "set_cached_answer", lambda q, a: None)
         monkeypatch.setattr(metrics_mod, "log_metrics", lambda *a, **k: None)
-        monkeypatch.setattr(rag_mod, "hybrid_search", lambda q, **kw: [])
+        from types import SimpleNamespace
+
+        docs = [
+            SimpleNamespace(
+                page_content="first relevant chunk",
+                doc_id="chunk-1",
+                metadata={},
+                score=0.8,
+            ),
+            SimpleNamespace(
+                page_content="second relevant chunk",
+                doc_id="chunk-2",
+                metadata={},
+                score=0.8,
+            ),
+        ]
+        monkeypatch.setattr(rag_mod, "hybrid_search", lambda q, **kw: docs)
+        monkeypatch.setattr(rag_mod, "rerank_documents", lambda q, docs, **kw: docs)
         monkeypatch.setattr(rag_mod, "_run_eval_async", lambda *a, **k: None)
 
         with patch("backend.app.gemini_client._get_client") as mock_client:

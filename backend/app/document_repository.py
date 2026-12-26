@@ -132,6 +132,8 @@ class HybridDocumentRepository(DocumentRepository):
 
             fetch_k = max(k * 4, 20) if filters else k
             results = self._bm25_retriever.search(query, k=fetch_k)
+            for rank, doc in enumerate(results, start=1):
+                doc.score = 1.0 / (rank + 1)
 
             if filters:
                 filtered_results = []

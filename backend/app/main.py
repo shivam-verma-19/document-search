@@ -306,18 +306,32 @@ def ask(
     if section:
         filters["section"] = section
 
-    answer = ask_question(
+    result = ask_question(
         q,
         user_id=user_id,
         session_id=session_id,
         filters=filters or None,
+        include_sources=True,
     )
+    if isinstance(result, dict):
+        answer = result["answer"]
+        sources = result.get("sources", [])
+        abstained = result.get("abstained", False)
+    else:
+        answer = result
+        sources = []
+        abstained = False
     if answer.startswith("Error:") or "all model tiers failed" in answer:
         return JSONResponse(
             status_code=503,
             content=public_error_payload(503, code="MODEL_UNAVAILABLE"),
         )
-    return {"answer": answer, "session_id": session_id}
+    return {
+        "answer": answer,
+        "sources": sources,
+        "abstained": abstained,
+        "session_id": session_id,
+    }
 
 
 @limiter.limit("10/minute")

@@ -1,3 +1,6 @@
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
 ########################################
 # LAMBDA EXECUTION ROLE
 ########################################
@@ -41,11 +44,16 @@ resource "aws_iam_policy" "lambda_policy" {
           "dynamodb:UpdateItem",
           "dynamodb:Query",
           "dynamodb:DeleteItem",
-          "dynamodb:Scan"
         ]
         Resource = [
-          "arn:aws:dynamodb:*:*:table/rag-*",
-          "arn:aws:dynamodb:*:*:table/rag-*/index/*",
+          aws_dynamodb_table.cache.arn,
+          aws_dynamodb_table.metrics.arn,
+          "${aws_dynamodb_table.metrics.arn}/index/*",
+          aws_dynamodb_table.eval.arn,
+          "${aws_dynamodb_table.eval.arn}/index/*",
+          aws_dynamodb_table.bm25_cache.arn,
+          aws_dynamodb_table.sessions.arn,
+          aws_dynamodb_table.processed_keys.arn,
         ]
       },
 
@@ -53,12 +61,12 @@ resource "aws_iam_policy" "lambda_policy" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "arn:aws:s3:::rag-pipeline-upload-bucket/*"
+        Resource = "${aws_s3_bucket.uploads.arn}/*"
       },
       {
         Effect   = "Allow"
         Action   = "s3:ListBucket"
-        Resource = "arn:aws:s3:::rag-pipeline-upload-bucket"
+        Resource = aws_s3_bucket.uploads.arn
       },
 
       {
@@ -71,8 +79,8 @@ resource "aws_iam_policy" "lambda_policy" {
           "s3vectors:ListVectors"
         ]
         Resource = [
-          "arn:aws:s3vectors:ap-south-1:879381267339:bucket/rag-vector-bucket",
-          "arn:aws:s3vectors:ap-south-1:879381267339:bucket/rag-vector-bucket/*"
+          "arn:aws:s3vectors:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:bucket/${aws_s3vectors_vector_bucket.rag_vectors.vector_bucket_name}",
+          "arn:aws:s3vectors:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:bucket/${aws_s3vectors_vector_bucket.rag_vectors.vector_bucket_name}/index/${aws_s3vectors_index.rag_doc_index.index_name}"
         ]
       },
 
