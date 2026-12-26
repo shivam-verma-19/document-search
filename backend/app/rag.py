@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 # Fewer than this falls back to LLM-only to avoid hallucination from a single
 # low-confidence chunk.
 MIN_DOCS_FOR_RAG: int = 2
+RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.25"))
+
+NO_RELEVANT_CONTEXT = (
+    "I couldn't find enough relevant information in the available documents "
+    "to answer this reliably."
+)
 
 # Default number of chunks to retrieve per query.
 RAG_TOP_K: int = 5
@@ -167,6 +173,35 @@ def _build_rag_prompt(
     return prompt, context_plain
 
 
+def _source_contract(docs: list) -> list[dict]:
+    """Return a stable, client-safe citation payload for retrieved chunks."""
+    sources = []
+    for index, doc in enumerate(docs):
+        metadata = getattr(doc, "metadata", {}) or {}
+        sources.append(
+            {
+                "id": getattr(doc, "doc_id", "") or f"chunk-{index}",
+                "filename": metadata.get("filename")
+                or metadata.get("source")
+                or "unknown",
+                "chunk_index": metadata.get("chunk_index"),
+                "section": metadata.get("section_header"),
+                "text": doc.page_content,
+                "score": getattr(doc, "score", None),
+            }
+        )
+    return sources
+
+
+def _has_relevant_context(docs: list) -> bool:
+    relevant = [
+        doc
+        for doc in docs
+        if float(getattr(doc, "score", 1.0) or 0.0) >= RETRIEVAL_SCORE_THRESHOLD
+    ]
+    return len(relevant) >= MIN_DOCS_FOR_RAG
+
+
 # ─── Background eval helper ───────────────────────────────────────────────────
 
 
@@ -204,12 +239,20 @@ def ask_question(
     user_id: str = "anonymous",
     session_id: Optional[str] = None,
     filters: Optional[dict] = None,
-) -> str:
+    include_sources: bool = False,
+) -> str | dict:
     from . import metrics, utils
 
     start_time = time.time()
 
     if not query or not query.strip():
+        if include_sources:
+            return {
+                "answer": "Please provide a question.",
+                "sources": [],
+                "abstained": True,
+                "session_id": session_id,
+            }
         return "Please provide a question."
 
     query = query.strip()
@@ -218,6 +261,13 @@ def ask_question(
     if _is_forbidden(query):
         logger.warning(f"Forbidden query pattern: {query[:50]}...")
         emit_confidence_metric(0.0, escalated=True, path="blocked")
+        if include_sources:
+            return {
+                "answer": "This query is not allowed.",
+                "sources": [],
+                "abstained": True,
+                "session_id": session_id,
+            }
         return "This query is not allowed."
 
     logger.info(f"Processing query: {query[:50]}...")
@@ -237,6 +287,13 @@ def ask_question(
             elapsed_ms = (time.time() - start_time) * 1000
             logger.info(f"Cache hit, returned in {elapsed_ms:.0f}ms")
             emit_confidence_metric(1.0, escalated=False, path="cached", source="cached")
+            if include_sources:
+                return {
+                    "answer": cached,
+                    "sources": [],
+                    "abstained": False,
+                    "session_id": session_id,
+                }
             return cached
 
     # Multi-step query decomposition
@@ -250,8 +307,9 @@ def ask_question(
             docs = rerank_documents(query, docs)
 
     doc_count = len(docs)
+    sources = _source_contract(docs) if include_sources else []
 
-    if docs:
+    if _has_relevant_context(docs):
         prompt, context_plain = _build_rag_prompt(
             docs, query, conversation_context=conversation_context
         )
@@ -280,43 +338,25 @@ def ask_question(
             except Exception as e:
                 logger.warning(f"Metrics logging failed: {e}")
             _run_eval_async(query, context_plain, answer, docs, user_id)
+            if include_sources:
+                return {
+                    "answer": answer,
+                    "sources": sources,
+                    "abstained": False,
+                    "session_id": session_id,
+                }
             return answer
 
-    logger.info(f"Falling back to LLM-only (found {len(docs)} docs)")
-    fallback_prompt = (
-        f"{TERSE_SYSTEM}\n\n"
-        + (
-            f"Conversation History:\n{conversation_context}\n\n"
-            if conversation_context
-            else ""
-        )
-        + f"{query}"
-    )
-    result = invoke_llm_with_retry(
-        prompt=fallback_prompt, query=query, context="", max_retries=LLM_MAX_RETRIES
-    )
-    if result and result.get("answer"):
-        answer = f"I couldn't find relevant documents. Based on my knowledge:\n\n{result['answer']}"
-        if not result["answer"].startswith("Error:") and not conversation_context:
-            set_cached_answer(cache_key, answer)
-        if session_id:
-            add_session_turn(user_id, session_id, query, answer)
-        elapsed_ms = (time.time() - start_time) * 1000
-        elapsed_ms = Decimal(str(elapsed_ms))
-        logger.info(f"Fallback response generated in {elapsed_ms:.0f}ms")
-        emit_confidence_metric(0.5, escalated=False, path="fallback", source="llm")
-        try:
-            metrics.log_metrics(query, elapsed_ms, "llm", user_id=user_id)
-        except Exception as e:
-            logger.warning(f"Metrics logging failed: {e}")
-        _run_eval_async(query, "", answer, [], user_id)
-        return answer
-
-    logger.error(
-        f"All answer generation paths failed after {(time.time()-start_time)*1000:.0f}ms"
-    )
-    emit_confidence_metric(0.0, escalated=True, path="error")
-    return "I'm having trouble generating an answer right now. Please try again in a moment."
+    logger.info("Abstaining: insufficient relevant retrieved context")
+    emit_confidence_metric(0.0, escalated=True, path="abstained")
+    if include_sources:
+        return {
+            "answer": NO_RELEVANT_CONTEXT,
+            "sources": sources,
+            "abstained": True,
+            "session_id": session_id,
+        }
+    return NO_RELEVANT_CONTEXT
 
 
 # ─── Streaming pipeline ───────────────────────────────────────────────────────
@@ -378,6 +418,14 @@ def ask_question_stream(
         if docs:
             docs = rerank_documents(query, docs)
 
+    if not _has_relevant_context(docs):
+        yield _stream_error(
+            "INSUFFICIENT_CONTEXT",
+            NO_RELEVANT_CONTEXT,
+        )
+        yield "data: [DONE]\n\n"
+        return
+
     if docs:
         _, context_plain = _build_rag_prompt(
             docs, query, conversation_context=conversation_context
@@ -397,13 +445,10 @@ def ask_question_stream(
             for d in docs
         ]
         prompt = utils.build_prompt(context_plain, query, sources=sources)
+        yield f"data: {json.dumps({'type': 'metadata', 'sources': _source_contract(docs)})}\n\n"
     else:
-        context_plain = (
-            f"Conversation History:\n{conversation_context}\n"
-            if conversation_context
-            else ""
-        )
-        prompt = f"{TERSE_SYSTEM}\n\n{context_plain}{query}"
+        context_plain = ""
+        prompt = f"{TERSE_SYSTEM}\n\n{query}"
 
     clf = classify_complexity(query, context_plain)
     max_tokens = 2048 if clf.complexity == "complex" else 1024

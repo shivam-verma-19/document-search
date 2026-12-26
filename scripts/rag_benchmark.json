@@ -1,0 +1,42 @@
+{
+  "documents": [
+    {
+      "id": "lambda-guide",
+      "text": "AWS Lambda functions run uploaded code in response to events and scale automatically."
+    },
+    {
+      "id": "dynamodb-guide",
+      "text": "DynamoDB is a managed NoSQL database with on-demand and provisioned throughput."
+    },
+    {
+      "id": "s3-guide",
+      "text": "Amazon S3 provides object storage for files, backups, and static assets."
+    },
+    {
+      "id": "cognito-guide",
+      "text": "Amazon Cognito provides user pools for authentication and identity management."
+    }
+  ],
+  "cases": [
+    {
+      "query": "How do AWS Lambda functions scale?",
+      "relevant_document_ids": ["lambda-guide"]
+    },
+    {
+      "query": "What throughput modes does DynamoDB support?",
+      "relevant_document_ids": ["dynamodb-guide"]
+    },
+    {
+      "query": "Where can I store uploaded object files?",
+      "relevant_document_ids": ["s3-guide"]
+    },
+    {
+      "query": "Which service manages application users and authentication?",
+      "relevant_document_ids": ["cognito-guide"]
+    }
+  ],
+  "thresholds": {
+    "recall_at_2": 0.8,
+    "mrr_at_2": 0.8
+  }
+}

@@ -232,25 +232,22 @@ class TestPipelineRouting:
 
         assert {doc.doc_id for doc in docs} == {"first", "second"}
 
-    def test_no_docs_uses_llm_only_path(self, monkeypatch):
-        # With no docs, fallback LLM path is used; answer is returned as-is
-        # since there's no "I couldn't find..." prefix when search_results=[]
-        # but the LLM answer is wrapped. Check it contains the router answer.
+    def test_no_docs_abstains_without_llm_fallback(self, monkeypatch):
         rag = _load_rag(monkeypatch, search_results=[], router_answer="llm answer")
         result = rag.ask_question("what is ai")
-        assert "llm answer" in result
+        assert "couldn't find enough relevant" in result
+        assert "llm answer" not in result
 
-    def test_llm_only_path_passes_empty_context(self, monkeypatch):
+    def test_abstention_does_not_invoke_llm(self, monkeypatch):
         rag = _load_rag(monkeypatch, search_results=[])
         import backend.app.gemini_client as gemini_router
 
         spy = MagicMock(return_value=_router_result())
         monkeypatch.setattr(gemini_router, "route_and_invoke", spy)
         rag.ask_question("question")
-        assert spy.call_args.kwargs.get("context", "SENTINEL") == ""
+        spy.assert_not_called()
 
-    def test_single_doc_still_uses_rag(self, monkeypatch):
-        """1 doc → RAG path (MIN_DOCS_FOR_RAG constant exists but is not enforced in logic)."""
+    def test_single_doc_abstains_below_minimum_context(self, monkeypatch):
         rag = _load_rag(
             monkeypatch,
             search_results=[_make_doc("one chunk", "id1")],
@@ -260,10 +257,9 @@ class TestPipelineRouting:
 
         spy = MagicMock(return_value=_router_result(answer="rag"))
         monkeypatch.setattr(gemini_router, "route_and_invoke", spy)
-        rag.ask_question("question")
-        # With 1 doc, context is provided (RAG path is taken)
-        context_arg = spy.call_args.kwargs.get("context", "")
-        assert context_arg != ""  # context was provided → RAG path
+        result = rag.ask_question("question")
+        assert "couldn't find enough relevant" in result
+        spy.assert_not_called()
 
     def test_cache_hit_skips_search(self, monkeypatch):
         search_calls = []
@@ -303,14 +299,14 @@ class TestPipelineRouting:
         # RAG path returns the answer directly (no prefix wrapper)
         assert writes[0][1] == "good answer"
 
-    def test_cache_written_after_llm_fallback(self, monkeypatch):
+    def test_abstention_is_not_cached_as_an_answer(self, monkeypatch):
         writes = []
         rag = _load_rag(monkeypatch, search_results=[], router_answer="llm fallback")
         import backend.app.cache as cache_mod
 
         monkeypatch.setattr(cache_mod, "set_cache", lambda q, a: writes.append((q, a)))
         rag.ask_question("what is rag")
-        assert len(writes) == 1
+        assert writes == []
 
 
 # ─── summarize_doc ────────────────────────────────────────────────────────────
