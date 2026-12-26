@@ -7,7 +7,6 @@ import re
 import sys
 from pathlib import Path
 
-
 DATASET = Path(__file__).with_name("rag_benchmark.json")
 
 
