@@ -168,7 +168,7 @@ button:disabled {
   font-size: 13px;
 }
 
-.mobile-menu-button {
+.icon-button.mobile-menu-button {
   display: none;
 }
 
@@ -1614,7 +1614,7 @@ button:disabled {
     margin-right: auto;
   }
 
-  .mobile-menu-button {
+  .icon-button.mobile-menu-button {
     display: inline-grid;
   }
 
