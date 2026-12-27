@@ -15,7 +15,9 @@ logger = logging.getLogger(__name__)
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Backup used when the primary fails (quota, outage, retired model). Same API key.
+FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash")
 CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.65"))
 
 # ─── Complexity classifier ────────────────────────────────────────────────────
@@ -196,25 +198,34 @@ def score_confidence(query: str, answer: str) -> float:
 
 
 def _invoke_gemini(prompt: str, max_tokens: int = 1024) -> ModelResponse:
-    def _call():
-        response = _get_client().models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(max_output_tokens=max_tokens),
-        )
-        return (response.text or "").strip()
+    """Try the primary model, then the backup."""
+    error = "unknown"
+    for model in dict.fromkeys((GEMINI_MODEL, FALLBACK_MODEL)):
 
-    try:
-        text = retry_with_backoff(_call, max_retries=3, base_delay_ms=3000)
-        return ModelResponse(model=GEMINI_MODEL, text=text, success=True)
-    except ValueError as exc:
-        logger.error(
-            "Gemini config error — check GEMINI_API_KEY: %s", exc, exc_info=True
-        )
-        return ModelResponse(model=GEMINI_MODEL, text="", success=False, error=str(exc))
-    except Exception as exc:
-        logger.error("Gemini invocation failed: %s", exc, exc_info=True)
-        return ModelResponse(model=GEMINI_MODEL, text="", success=False, error=str(exc))
+        def _call():
+            response = _get_client().models.generate_content(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(max_output_tokens=max_tokens),
+            )
+            return (response.text or "").strip()
+
+        try:
+            # Short backoff: the API Lambda times out after 30 seconds.
+            text = retry_with_backoff(_call, max_retries=2, base_delay_ms=500)
+            if text:
+                return ModelResponse(model=model, text=text, success=True)
+            error = "empty response"
+        except ValueError as exc:
+            logger.error(
+                "Gemini config error — check GEMINI_API_KEY: %s", exc, exc_info=True
+            )
+            error = str(exc)
+        except Exception as exc:
+            logger.error("%s invocation failed: %s", model, exc, exc_info=True)
+            error = str(exc)
+
+    return ModelResponse(model=FALLBACK_MODEL, text="", success=False, error=error)
 
 
 # ─── Router ───────────────────────────────────────────────────────────────────
@@ -239,10 +250,12 @@ def route_and_invoke(prompt: str, query: str = "", context: str = ""):
 
     if resp.success and resp.text:
         conf = score_confidence(query, resp.text)
-        if conf >= CONFIDENCE_THRESHOLD:
+        # "No information" is a valid answer; retrying would waste quota.
+        no_info = resp.text.lower().startswith("there is no information")
+        if conf >= CONFIDENCE_THRESHOLD or no_info:
             return RouterResult(
                 answer=resp.text,
-                model_used=GEMINI_MODEL,
+                model_used=resp.model,
                 complexity=clf.complexity,
                 confidence=conf,
                 escalated=False,
@@ -253,8 +266,8 @@ def route_and_invoke(prompt: str, query: str = "", context: str = ""):
         errors[resp.model] = resp.error or "unknown"
 
     # ── Retry with more tokens ─────────────────────────────────────────────────
-    retry_label = f"{GEMINI_MODEL}-retry"
     retry = _invoke_gemini(prompt, max_tokens=retry_tokens)
+    retry_label = f"{retry.model}-retry"
     attempted.append(retry_label)
 
     if retry.success and retry.text:
@@ -275,7 +288,7 @@ def route_and_invoke(prompt: str, query: str = "", context: str = ""):
     logger.error("All model tiers failed. %s", error_summary)
 
     return RouterResult(
-        answer="Error: all model tiers failed to generate a response.",
+        answer="",  # empty so callers never cache or save a failure
         model_used="none",
         complexity=clf.complexity,
         confidence=0.0,

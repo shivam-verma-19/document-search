@@ -1,5 +1,5 @@
 """
-Tests for gemini_client.py — single model (gemini-2.5-flash, free tier).
+Tests for gemini_client.py — primary model with a free backup.
 All Gemini API calls are mocked. Runs fully offline.
 """
 
@@ -193,6 +193,6 @@ class TestRouterFailure:
         with patch.object(_client, "_invoke_gemini", return_value=_fail("api error")):
             result = _client.route_and_invoke("prompt", "q")
 
-        assert "Error" in result["answer"]
+        assert result["answer"] == ""
         assert result["model_used"] == "none"
         assert result["confidence"] == 0.0
