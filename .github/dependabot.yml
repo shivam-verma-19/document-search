@@ -2,6 +2,9 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/frontend"
+    ignore:
+      - dependency-name: "typescript"
+        versions: [">=6.1.0"]
     schedule:
       interval: "weekly"
     target-branch: "main"
