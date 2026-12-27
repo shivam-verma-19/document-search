@@ -26,8 +26,7 @@ class BM25Retriever:
             return
 
         self.corpus = [
-            _tokenize(getattr(doc, "page_content", "") or "")
-            for doc in self.docs
+            _tokenize(getattr(doc, "page_content", "") or "") for doc in self.docs
         ]
 
         # ✅ Avoid BM25 init on empty corpus
