@@ -13,11 +13,10 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Upgrade pip inside the virtual environment
-RUN pip install --upgrade pip
-
 # Copy requirements first to leverage Docker layer caching
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN python -m pip install --upgrade pip==26.3.1 \
+    && python -m pip install -r requirements.txt
 
 # Copy the rest of the application
 COPY . .

@@ -15,6 +15,30 @@ env:
   AWS_REGION: ap-south-1
 
 jobs:
+  python-locks:
+    name: Verify Python dependency locks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install pip-tools
+        run: python -m pip install pip-tools==7.7.0
+
+      - name: Recompile and compare lock files
+        working-directory: backend
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m piptools compile --resolver=backtracking --strip-extras --no-header requirements.in -o .requirements.checked.txt
+          git diff --no-index --exit-code requirements.txt .requirements.checked.txt
+          python -m piptools compile --resolver=backtracking --strip-extras --no-header requirements-test.in -o .requirements-test.checked.txt
+          git diff --no-index --exit-code requirements-test.txt .requirements-test.checked.txt
+          python -m piptools compile --resolver=backtracking --strip-extras --no-header requirements-lambda.in -o .requirements-lambda.checked.txt
+          git diff --no-index --exit-code requirements-lambda.txt .requirements-lambda.checked.txt
+
   frontend:
     name: Frontend Lint, Test & Build
     runs-on: ubuntu-latest
@@ -74,12 +98,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: backend/requirements-test.txt
 
       - name: Install test dependencies
         run: |
-          pip install -r backend/requirements.txt
-          pip install pytest
+          pip install -r backend/requirements-test.txt
 
       - name: Run tests
         env:
