@@ -32,12 +32,20 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          python -m piptools compile --resolver=backtracking --strip-extras --no-header requirements.in -o .requirements.checked.txt
-          git diff --no-index --exit-code requirements.txt .requirements.checked.txt
-          python -m piptools compile --resolver=backtracking --strip-extras --no-header requirements-test.in -o .requirements-test.checked.txt
-          git diff --no-index --exit-code requirements-test.txt .requirements-test.checked.txt
-          python -m piptools compile --resolver=backtracking --strip-extras --no-header requirements-lambda.in -o .requirements-lambda.checked.txt
-          git diff --no-index --exit-code requirements-lambda.txt .requirements-lambda.checked.txt
+          $failed = @()
+          foreach ($name in "requirements", "requirements-test", "requirements-lambda") {
+            # Seed with the committed lock so pins stay put unless the .in file changes.
+            Copy-Item "$name.txt" ".$name.checked.txt"
+            python -m piptools compile --resolver=backtracking --strip-extras --no-header "$name.in" -o ".$name.checked.txt"
+            if ($LASTEXITCODE -ne 0) { $failed += "$name (compile)"; continue }
+            git diff --no-index --exit-code --ignore-space-at-eol "$name.txt" ".$name.checked.txt"
+            if ($LASTEXITCODE -ne 0) { $failed += "$name (out of date)" }
+          }
+          if ($failed) {
+            Write-Host "::error::Lock check failed: $($failed -join ', ')"
+            exit 1
+          }
+          exit 0
 
   frontend:
     name: Frontend Lint, Test & Build
