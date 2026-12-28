@@ -4,15 +4,16 @@ import threading
 import time
 from typing import Union
 
+import jwt
 import requests
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwk, jwt
+from jwt import PyJWK
+from jwt import PyJWTError as JWTError
 
 logger = logging.getLogger(__name__)
 security = HTTPBearer(auto_error=False)
 
-# FIX: no longer initialised at module import time — built lazily on first
 # token verification so tests can import the module without network access.
 _JWK_CLIENT = None
 _JWK_CLIENT_INITIALISED = False
@@ -62,9 +63,8 @@ class CognitoJWKClient:
             jwks = self._get_jwks(force_refresh=force_refresh)
             for key_data in jwks.get("keys", []):
                 if key_data.get("kid") == kid:
-                    return jwk.construct(
-                        key_data, algorithm=key_data.get("alg", "RS256")
-                    )
+                    # Algorithm fixed here, never taken from token or key.
+                    return PyJWK(key_data, algorithm="RS256").key
 
         raise JWTError("Unable to find the token signing key")
 
@@ -190,7 +190,7 @@ def verify_token(
             signing_key,
             algorithms=["RS256"],
             issuer=issuer,
-            options={"verify_aud": False},
+            options={"verify_aud": False, "require": ["exp", "iss", "sub"]},
         )
 
         if (

@@ -142,7 +142,7 @@ class TestVerifyToken:
             "signing-key",
             algorithms=["RS256"],
             issuer="https://cognito-idp.ap-south-1.amazonaws.com/pool-id",
-            options={"verify_aud": False},
+            options={"verify_aud": False, "require": ["exp", "iss", "sub"]},
         )
 
     @pytest.mark.parametrize(

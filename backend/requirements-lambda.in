@@ -4,8 +4,7 @@ boto3
 pypdf
 rank-bm25
 langchain-text-splitters
-PyJWT
-python-jose
+PyJWT[crypto]
 pydantic-settings
 requests
 google-genai
