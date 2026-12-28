@@ -65,6 +65,7 @@ def test_hs256_signed_with_public_key_rejected(key):
         serialization.Encoding.DER,
         serialization.PublicFormat.SubjectPublicKeyInfo,
     )
+
     # Built by hand: PyJWT itself refuses to sign with a public key.
     def b64(raw):
         return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
