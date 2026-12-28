@@ -7,9 +7,8 @@ rank-bm25
 langchain-text-splitters
 python-multipart
 mangum
-PyJWT
+PyJWT[crypto]
 slowapi
-python-jose
 pydantic-settings
 requests-aws4auth
 requests

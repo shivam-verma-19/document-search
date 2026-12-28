@@ -139,6 +139,7 @@ jobs:
 
           python -m pip install \
             --platform manylinux2014_x86_64 \
+            --platform manylinux_2_28_x86_64 \
             --python-version 3.13 \
             --implementation cp \
             --abi cp313 \
