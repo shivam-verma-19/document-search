@@ -37,7 +37,8 @@ resource "aws_lambda_function" "rag_api" {
       S3_VECTOR_INDEX_NAME  = aws_s3vectors_index.rag_doc_index.index_name
 
       # Gemini model
-      GEMINI_MODEL = "gemini-2.5-flash"
+      GEMINI_MODEL          = "gemini-3.5-flash-lite"
+      GEMINI_FALLBACK_MODEL = "gemini-3.8-flash"
 
       # Cognito for JWT verification
       COGNITO_USER_POOL_ID = aws_cognito_user_pool.user_pool.id

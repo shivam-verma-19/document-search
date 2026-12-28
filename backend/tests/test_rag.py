@@ -232,22 +232,23 @@ class TestPipelineRouting:
 
         assert {doc.doc_id for doc in docs} == {"first", "second"}
 
-    def test_no_docs_abstains_without_llm_fallback(self, monkeypatch):
+    def test_no_docs_says_so_then_answers_generally(self, monkeypatch):
         rag = _load_rag(monkeypatch, search_results=[], router_answer="llm answer")
         result = rag.ask_question("what is ai")
-        assert "couldn't find enough relevant" in result
-        assert "llm answer" not in result
+        assert result.startswith("There is no information in the provided documents.")
+        assert "General knowledge (not from your documents):\nllm answer" in result
 
-    def test_abstention_does_not_invoke_llm(self, monkeypatch):
-        rag = _load_rag(monkeypatch, search_results=[])
+    def test_abstention_sends_no_document_text_to_llm(self, monkeypatch):
+        rag = _load_rag(monkeypatch, search_results=[_make_doc("secret chunk", "id1")])
         import backend.app.gemini_client as gemini_router
 
         spy = MagicMock(return_value=_router_result())
         monkeypatch.setattr(gemini_router, "route_and_invoke", spy)
         rag.ask_question("question")
-        spy.assert_not_called()
+        spy.assert_called_once()
+        assert "secret chunk" not in str(spy.call_args)
 
-    def test_single_doc_abstains_below_minimum_context(self, monkeypatch):
+    def test_single_doc_is_below_minimum_context(self, monkeypatch):
         rag = _load_rag(
             monkeypatch,
             search_results=[_make_doc("one chunk", "id1")],
@@ -258,8 +259,8 @@ class TestPipelineRouting:
         spy = MagicMock(return_value=_router_result(answer="rag"))
         monkeypatch.setattr(gemini_router, "route_and_invoke", spy)
         result = rag.ask_question("question")
-        assert "couldn't find enough relevant" in result
-        spy.assert_not_called()
+        assert "no information in the provided documents" in result
+        assert "one chunk" not in str(spy.call_args)
 
     def test_cache_hit_skips_search(self, monkeypatch):
         search_calls = []

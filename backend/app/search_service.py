@@ -55,7 +55,8 @@ def _reciprocal_rank_fusion(
     for rank, doc in enumerate(list2, start=1):
         key = doc.doc_id if doc.doc_id else doc.page_content
         scores[key] = scores.get(key, 0.0) + 1.0 / (rrf_k + rank)
-        doc_map[key] = doc
+        # Keep the first copy: the vector hit carries the real similarity score.
+        doc_map.setdefault(key, doc)
 
     ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
     return [doc_map[key] for key, _ in ranked[:k]]

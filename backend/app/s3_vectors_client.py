@@ -86,13 +86,15 @@ def search_documents(
         queryVector={"float32": query_embedding},
         topK=fetch_k,
         returnMetadata=True,
+        returnDistance=True,
     )
     docs = []
     for item in response.get("vectors", []):
         meta = item.get("metadata", {})
         # Cosine distance is returned for cosine indexes. Convert it to a
         # similarity score so the existing threshold behavior is preserved.
-        distance = float(item.get("distance", 0.0))
+        # Missing distance must never look like a perfect match.
+        distance = float(item.get("distance", 1.0))
         score = 1.0 - distance
 
         if score < score_threshold:

@@ -26,15 +26,13 @@ logger = logging.getLogger(__name__)
 # ─── Tunable constants ────────────────────────────────────────────────────────
 
 # Minimum number of retrieved chunks required to use the RAG path.
-# Fewer than this falls back to LLM-only to avoid hallucination from a single
-# low-confidence chunk.
+# Fewer than this and the pipeline abstains.
 MIN_DOCS_FOR_RAG: int = 2
 RETRIEVAL_SCORE_THRESHOLD = float(os.getenv("RETRIEVAL_SCORE_THRESHOLD", "0.25"))
 
-NO_RELEVANT_CONTEXT = (
-    "I couldn't find enough relevant information in the available documents "
-    "to answer this reliably."
-)
+NO_RELEVANT_CONTEXT = "There is no information in the provided documents."
+GENERAL_LABEL = "General knowledge (not from your documents):"
+GENERATION_FAILED = "The answer could not be generated. Please try again."
 
 # Default number of chunks to retrieve per query.
 RAG_TOP_K: int = 5
@@ -64,6 +62,14 @@ def _search_sub_queries(sub_queries: list[str], filters: dict) -> list:
                     seen_ids.add(doc_id)
                     gathered_docs.append(doc)
         return gathered_docs
+
+
+# Sentence the prompt in utils.build_prompt tells the model to reply with.
+NO_INFO_PHRASE = "there is no information in the provided documents"
+
+
+def _is_no_info(answer: str) -> bool:
+    return answer.strip().strip("\"'").lower().startswith(NO_INFO_PHRASE)
 
 
 # ─── Forbidden-query filter ───────────────────────────────────────────────────
@@ -144,6 +150,29 @@ def invoke_llm_with_retry(
         return None
 
 
+def _general_answer(query: str, conversation_context: str = "") -> str:
+    """Answer from model knowledge. Returns "" if the model fails."""
+    history = (
+        f"Conversation History:\n{conversation_context}\n\n"
+        if conversation_context
+        else ""
+    )
+    prompt = (
+        f"{TERSE_SYSTEM} The user's documents do not cover this question. "
+        "Answer from general knowledge. Do not claim anything about the user's "
+        "documents or people in them. If you do not know, say so.\n\n"
+        f"{history}Question: {query}"
+    )
+    result = invoke_llm_with_retry(prompt=prompt, query=query)
+    return (result or {}).get("answer") or ""
+
+
+def _with_notice(general: str) -> str:
+    if not general:
+        return NO_RELEVANT_CONTEXT
+    return f"{NO_RELEVANT_CONTEXT}\n\n{GENERAL_LABEL}\n{general}"
+
+
 # ─── Prompt builder ───────────────────────────────────────────────────────────
 
 
@@ -178,6 +207,7 @@ def _source_contract(docs: list) -> list[dict]:
     sources = []
     for index, doc in enumerate(docs):
         metadata = getattr(doc, "metadata", {}) or {}
+        score = getattr(doc, "score", None)
         sources.append(
             {
                 "id": getattr(doc, "doc_id", "") or f"chunk-{index}",
@@ -187,17 +217,20 @@ def _source_contract(docs: list) -> list[dict]:
                 "chunk_index": metadata.get("chunk_index"),
                 "section": metadata.get("section_header"),
                 "text": doc.page_content,
-                "score": getattr(doc, "score", None),
+                # Omitted for keyword-only hits, so the UI shows no percentage.
+                **({"score": score} if score is not None else {}),
             }
         )
     return sources
 
 
 def _has_relevant_context(docs: list) -> bool:
+    # score None means a keyword match, which counts as relevant.
     relevant = [
         doc
         for doc in docs
-        if float(getattr(doc, "score", 1.0) or 0.0) >= RETRIEVAL_SCORE_THRESHOLD
+        if getattr(doc, "score", None) is None
+        or float(doc.score) >= RETRIEVAL_SCORE_THRESHOLD
     ]
     return len(relevant) >= MIN_DOCS_FOR_RAG
 
@@ -321,7 +354,11 @@ def ask_question(
         )
         if result and result.get("answer"):
             answer = result["answer"]
-            if not conversation_context:
+            no_info = _is_no_info(answer)
+            if no_info:
+                answer = _with_notice(_general_answer(query, conversation_context))
+            # General answers are not cached, so later uploads take effect.
+            if not conversation_context and not no_info:
                 set_cached_answer(cache_key, answer)
             if session_id:
                 add_session_turn(user_id, session_id, query, answer)
@@ -341,22 +378,29 @@ def ask_question(
             if include_sources:
                 return {
                     "answer": answer,
-                    "sources": sources,
-                    "abstained": False,
+                    "sources": [] if no_info else sources,
+                    "abstained": no_info,
                     "session_id": session_id,
                 }
             return answer
 
-    logger.info("Abstaining: insufficient relevant retrieved context")
+        # Documents matched but the model failed: do not claim "no information".
+        answer = GENERATION_FAILED
+    else:
+        logger.info("No relevant context: answering from general knowledge")
+        answer = _with_notice(_general_answer(query, conversation_context))
+        if session_id:
+            add_session_turn(user_id, session_id, query, answer)
+
     emit_confidence_metric(0.0, escalated=True, path="abstained")
     if include_sources:
         return {
-            "answer": NO_RELEVANT_CONTEXT,
-            "sources": sources,
+            "answer": answer,
+            "sources": [],
             "abstained": True,
             "session_id": session_id,
         }
-    return NO_RELEVANT_CONTEXT
+    return answer
 
 
 # ─── Streaming pipeline ───────────────────────────────────────────────────────
@@ -377,7 +421,12 @@ def ask_question_stream(
     from google.genai import types
 
     from . import metrics
-    from .gemini_client import GEMINI_MODEL, _get_client, classify_complexity
+    from .gemini_client import (
+        FALLBACK_MODEL,
+        GEMINI_MODEL,
+        _get_client,
+        classify_complexity,
+    )
 
     start_time = time.time()
 
@@ -419,68 +468,75 @@ def ask_question_stream(
             docs = rerank_documents(query, docs)
 
     if not _has_relevant_context(docs):
-        yield _stream_error(
-            "INSUFFICIENT_CONTEXT",
-            NO_RELEVANT_CONTEXT,
-        )
+        answer = _with_notice(_general_answer(query, conversation_context))
+        yield _stream_token(answer)
         yield "data: [DONE]\n\n"
+        if session_id:
+            add_session_turn(user_id, session_id, query, answer)
         return
 
-    if docs:
-        _, context_plain = _build_rag_prompt(
-            docs, query, conversation_context=conversation_context
-        )
-        from . import utils
+    _, context_plain = _build_rag_prompt(
+        docs, query, conversation_context=conversation_context
+    )
+    from . import utils
 
-        sources = [
-            {
-                "filename": (getattr(d, "metadata", {}) or {}).get(
-                    "filename", "unknown"
-                ),
-                "chunk_index": (getattr(d, "metadata", {}) or {}).get(
-                    "chunk_index", "?"
-                ),
-                "text": d.page_content,
-            }
-            for d in docs
-        ]
-        prompt = utils.build_prompt(context_plain, query, sources=sources)
-        yield f"data: {json.dumps({'type': 'metadata', 'sources': _source_contract(docs)})}\n\n"
-    else:
-        context_plain = ""
-        prompt = f"{TERSE_SYSTEM}\n\n{query}"
+    sources = [
+        {
+            "filename": (getattr(d, "metadata", {}) or {}).get("filename", "unknown"),
+            "chunk_index": (getattr(d, "metadata", {}) or {}).get("chunk_index", "?"),
+            "text": d.page_content,
+        }
+        for d in docs
+    ]
+    prompt = utils.build_prompt(context_plain, query, sources=sources)
+    yield f"data: {json.dumps({'type': 'metadata', 'sources': _source_contract(docs)})}\n\n"
 
     clf = classify_complexity(query, context_plain)
     max_tokens = 2048 if clf.complexity == "complex" else 1024
 
     full_answer_parts: list[str] = []
-    try:
-        stream = _get_client().models.generate_content_stream(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(max_output_tokens=max_tokens),
-        )
-        for chunk in stream:
-            token = getattr(chunk, "text", "") or ""
-            if token:
-                full_answer_parts.append(token)
-                safe_token = token.replace("\n", "\\n")
-                yield f"data: {safe_token}\n\n"
+    for model in dict.fromkeys((GEMINI_MODEL, FALLBACK_MODEL)):
+        try:
+            stream = _get_client().models.generate_content_stream(
+                model=model,
+                contents=prompt,
+                config=types.GenerateContentConfig(max_output_tokens=max_tokens),
+            )
+            for chunk in stream:
+                token = getattr(chunk, "text", "") or ""
+                if token:
+                    full_answer_parts.append(token)
+                    yield _stream_token(token)
+        except Exception as e:
+            logger.error(f"Streaming with {model} failed: {e}", exc_info=True)
+            # Switching model mid-answer would duplicate text.
+            if full_answer_parts:
+                break
+            continue
+        if full_answer_parts:
+            break
+    else:
+        full_answer_parts = []
 
-    except Exception as e:
-        logger.error(f"Streaming generation failed: {e}", exc_info=True)
-        yield _stream_error(
-            "MODEL_UNAVAILABLE",
-            "The answer could not be generated. Please try again.",
-        )
+    if not full_answer_parts:
+        yield _stream_error("MODEL_UNAVAILABLE", GENERATION_FAILED)
         yield "data: [DONE]\n\n"
         return
 
+    full_answer = "".join(full_answer_parts)
+    no_info = _is_no_info(full_answer)
+    if no_info:
+        # Sources were sent before generation; clear them.
+        yield f"data: {json.dumps({'type': 'metadata', 'sources': []})}\n\n"
+        general = _general_answer(query, conversation_context)
+        if general:
+            extra = f"\n\n{GENERAL_LABEL}\n{general}"
+            full_answer += extra
+            yield _stream_token(extra)
     yield "data: [DONE]\n\n"
 
-    full_answer = "".join(full_answer_parts)
     if full_answer:
-        if not conversation_context:
+        if not conversation_context and not no_info:
             set_cached_answer(cache_key, full_answer)
         if session_id:
             add_session_turn(user_id, session_id, query, full_answer)
@@ -494,6 +550,11 @@ def ask_question_stream(
         except Exception:
             pass
         _run_eval_async(query, context_plain, full_answer, docs, user_id)
+
+
+def _stream_token(text: str) -> str:
+    safe = text.replace("\n", "\\n")
+    return f"data: {safe}\n\n"
 
 
 def _stream_error(code: str, message: str) -> str:

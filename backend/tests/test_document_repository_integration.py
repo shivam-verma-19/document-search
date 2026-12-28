@@ -30,7 +30,7 @@ def test_vector_repository_maps_vector_results_and_enforces_threshold(monkeypatc
     assert docs[0].score == 0.82
 
 
-def test_keyword_repository_maps_corpus_and_applies_rank_scores():
+def test_keyword_repository_maps_corpus_and_leaves_score_empty():
     repository = HybridDocumentRepository()
     corpus = [
         {"text": "lambda deployment guide", "doc_id": "chunk-1", "metadata": {}},
@@ -45,4 +45,4 @@ def test_keyword_repository_maps_corpus_and_applies_rank_scores():
 
     assert docs
     assert docs[0].doc_id == "chunk-1"
-    assert 0.0 < docs[0].score <= 1.0
+    assert docs[0].score is None  # keyword hits carry no similarity

@@ -1,0 +1,15 @@
+fastapi
+mangum
+boto3
+pypdf
+rank-bm25
+langchain-text-splitters
+PyJWT
+python-jose
+pydantic-settings
+requests
+google-genai
+slowapi
+langchain-core
+python-multipart
+pydantic

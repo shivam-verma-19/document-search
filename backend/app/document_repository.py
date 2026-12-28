@@ -4,7 +4,7 @@ import logging
 import os
 import threading
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import List, Optional
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ class SearchDocument:
     page_content: str
     doc_id: str = ""
     metadata: dict = field(default_factory=dict)
-    score: float = 1.0  # similarity score from vector search; 1.0 default for BM25
+    score: Optional[float] = None  # vector similarity; None for keyword-only hits
 
 
 class DocumentRepository(ABC):
@@ -132,8 +132,8 @@ class HybridDocumentRepository(DocumentRepository):
 
             fetch_k = max(k * 4, 20) if filters else k
             results = self._bm25_retriever.search(query, k=fetch_k)
-            for rank, doc in enumerate(results, start=1):
-                doc.score = 1.0 / (rank + 1)
+            # Copy so callers never mutate the cached retriever's documents.
+            results = [replace(doc, score=None) for doc in results]
 
             if filters:
                 filtered_results = []

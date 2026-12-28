@@ -34,7 +34,7 @@ class TestBM25Retriever:
             ["apple pie", "banana bread", "cherry tart", "date cake"]
         )
         results = retriever.search("apple", k=2)
-        assert len(results) == 2
+        assert len(results) == 1  # passages without the term are dropped
 
     def test_best_match_first(self):
         retriever, _ = self._make(
